@@ -135,4 +135,22 @@ export const STATUS_COLORS: Record<string, string> = {
   WHATSAPP: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
   EMAIL: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
   SMS: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
+  // Customer segments
+  REGULAR: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+  FREQUENT: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+  VIP: 'bg-amber-400/20 text-amber-200 border-amber-400/40',
+  DORMANT: 'bg-zinc-500/15 text-zinc-300 border-zinc-500/30',
+  INACTIVE: 'bg-zinc-500/15 text-zinc-300 border-zinc-500/30',
+  // CRM note types / loyalty ledger
+  GENERAL: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
+  PREFERENCE: 'bg-teal-500/15 text-teal-300 border-teal-500/30',
+  OCCASION: 'bg-pink-500/15 text-pink-300 border-pink-500/30',
+  FOLLOW_UP: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+  COMPLAINT: 'bg-red-500/15 text-red-300 border-red-500/30',
+  EARN: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+  BONUS: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+  REDEEM: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30',
+  TRANSFER: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
+  NOTE: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
+  MEDIUM: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
 };

@@ -129,8 +129,14 @@ public class CampaignService {
         if (body.name() == null || body.name().isBlank()) {
             throw ApiException.badRequest("NAME_REQUIRED", "Campaign name is required");
         }
+        if (body.name().trim().length() > 150) {
+            throw ApiException.badRequest("NAME_TOO_LONG", "Campaign name must be 150 characters or fewer");
+        }
         if (body.message() == null || body.message().isBlank()) {
             throw ApiException.badRequest("MESSAGE_REQUIRED", "Campaign message is required");
+        }
+        if (body.message().length() > 2000) {
+            throw ApiException.badRequest("MESSAGE_TOO_LONG", "Campaign message must be 2000 characters or fewer");
         }
         String channel = body.channel() == null ? "WHATSAPP" : body.channel().toUpperCase();
         if (!CHANNELS.contains(channel)) {
@@ -138,6 +144,24 @@ public class CampaignService {
         }
         if ("EMAIL".equals(channel) && (body.subject() == null || body.subject().isBlank())) {
             throw ApiException.badRequest("SUBJECT_REQUIRED", "Email campaigns need a subject");
+        }
+        if (body.subject() != null && body.subject().length() > 200) {
+            throw ApiException.badRequest("SUBJECT_TOO_LONG", "Email subject must be 200 characters or fewer");
+        }
+        if (body.segment() != null && !body.segment().isBlank() && !SEGMENTS.contains(body.segment().toUpperCase())) {
+            throw ApiException.badRequest("INVALID_SEGMENT", "Unknown customer segment");
+        }
+        if (body.scheduledAt() != null && !body.scheduledAt().isBlank()) parseSchedule(body.scheduledAt());
+    }
+
+    private static final Set<String> SEGMENTS = Set.of("NEW", "REGULAR", "FREQUENT", "VIP", "DORMANT");
+
+    /** Parses an ISO local date-time, turning bad input into a clean 400 instead of a 500. */
+    private LocalDateTime parseSchedule(String raw) {
+        try {
+            return LocalDateTime.parse(raw.trim());
+        } catch (Exception e) {
+            throw ApiException.badRequest("INVALID_SCHEDULE", "Schedule time must look like 2026-12-31T18:30");
         }
     }
 
@@ -153,7 +177,7 @@ public class CampaignService {
         c.setMessage(b.message());
         c.setConsentRequired(true);
         if (b.scheduledAt() != null && !b.scheduledAt().isBlank()) {
-            c.setScheduledAt(LocalDateTime.parse(b.scheduledAt()));
+            c.setScheduledAt(parseSchedule(b.scheduledAt()));
             c.setStatus("SCHEDULED");
         } else if ("SCHEDULED".equals(c.getStatus())) {
             c.setStatus("DRAFT");
@@ -167,7 +191,10 @@ public class CampaignService {
         if (!Set.of("DRAFT", "SCHEDULED").contains(c.getStatus())) {
             throw ApiException.badRequest("CAMPAIGN_LOCKED", "Campaign has already been sent");
         }
-        c.setScheduledAt(LocalDateTime.parse(scheduledAt));
+        if (scheduledAt == null || scheduledAt.isBlank()) {
+            throw ApiException.badRequest("SCHEDULE_REQUIRED", "A schedule date-time is required");
+        }
+        c.setScheduledAt(parseSchedule(scheduledAt));
         c.setStatus("SCHEDULED");
         c.setUpdatedAt(LocalDateTime.now());
         return campaignRepository.save(c);
@@ -203,8 +230,16 @@ public class CampaignService {
         if ("SENT".equals(c.getStatus())) {
             throw ApiException.badRequest("ALREADY_SENT", "This campaign has already been sent");
         }
+        if ("CANCELLED".equals(c.getStatus())) {
+            throw ApiException.badRequest("CAMPAIGN_CANCELLED", "A cancelled campaign cannot be sent");
+        }
+        // A campaign left in SENDING after a crash / restart is recoverable once it is stale.
         if ("SENDING".equals(c.getStatus())) {
-            throw ApiException.badRequest("ALREADY_SENDING", "This campaign is already being sent");
+            LocalDateTime touched = c.getUpdatedAt() != null ? c.getUpdatedAt() : c.getCreatedAt();
+            boolean stale = touched == null || touched.isBefore(LocalDateTime.now().minusMinutes(5));
+            if (!stale) {
+                throw ApiException.badRequest("ALREADY_SENDING", "This campaign is already being sent");
+            }
         }
         List<Customer> targets = audience(filterOf(c));
         int batchSize = Math.max(1, settings.getInt("crm.campaign_batch_size", 50));
@@ -212,13 +247,15 @@ public class CampaignService {
         c.setUpdatedAt(LocalDateTime.now());
         campaignRepository.save(c);
 
-        int sent = 0, failed = 0;
-        // Persist recipients in batches so very large audiences don't hold one long transaction.
-        List<List<Customer>> batches = new ArrayList<>();
-        for (int i = 0; i < targets.size(); i += batchSize) {
-            batches.add(targets.subList(i, Math.min(targets.size(), i + batchSize)));
+        // Skip anyone already delivered to in an earlier (partial) attempt for this campaign.
+        Set<Long> alreadyHandled = new HashSet<>();
+        for (CampaignRecipient existing : recipientRepository.findByCampaignIdOrderByIdAsc(c.getId())) {
+            if ("SENT".equals(existing.getStatus())) alreadyHandled.add(existing.getCustomerId());
         }
-        for (Customer customer : batches.stream().flatMap(List::stream).toList()) {
+
+        List<Customer> pending = targets.stream()
+                .filter(cu -> !alreadyHandled.contains(cu.getId())).toList();
+        for (Customer customer : pending) {
             CampaignRecipient r = new CampaignRecipient();
             r.setCampaignId(c.getId());
             r.setCustomerId(customer.getId());
@@ -228,35 +265,35 @@ public class CampaignService {
             r.setRendered(render(c.getMessage(), customer));
             try {
                 String outcome = dispatch(c.getChannel(), customer.getMobile(), customer.getEmail(), r.getRendered());
-                r.setStatus("SENT".equals(outcome) ? "SENT" : outcome);
-                if ("SENT".equals(r.getStatus())) sent++; else failed++;
+                r.setStatus(outcome == null ? "FAILED" : outcome);
             } catch (Exception e) {
                 r.setStatus("FAILED");
                 r.setError(e.getMessage() == null ? "Dispatch failed" : e.getMessage().substring(0, Math.min(300, e.getMessage().length())));
-                failed++;
             }
             r.setCreatedAt(LocalDateTime.now());
             recipientRepository.save(r);
         }
+        int totalSent = (int) recipientRepository.countByCampaignIdAndStatus(c.getId(), "SENT");
+        int totalFailed = (int) recipientRepository.countByCampaignIdAndStatus(c.getId(), "FAILED");
         c.setTotalRecipients(targets.size());
-        c.setSentCount(sent);
-        c.setFailedCount(failed);
+        c.setSentCount(totalSent);
+        c.setFailedCount(totalFailed);
         c.setSentAt(LocalDateTime.now());
         c.setStatus("SENT");
         c.setUpdatedAt(LocalDateTime.now());
         campaignRepository.save(c);
 
         notificationService.notify("CRM_CAMPAIGN_SENT", "Campaign sent",
-                "Campaign \"" + c.getName() + "\" sent to " + sent + " guest(s).",
+                "Campaign \"" + c.getName() + "\" sent to " + totalSent + " guest(s).",
                 "INFO", "GENERAL_MANAGER", null, "CAMPAIGN", c.getId());
         auditService.log("CAMPAIGN_SENT", "CAMPAIGN", String.valueOf(c.getId()), null,
-                c.getName() + " → " + sent + " sent, " + failed + " failed");
+                c.getName() + " → " + totalSent + " sent, " + totalFailed + " failed");
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("campaignId", c.getId());
         resp.put("audience", targets.size());
-        resp.put("sent", sent);
-        resp.put("failed", failed);
+        resp.put("sent", totalSent);
+        resp.put("failed", totalFailed);
         resp.put("status", c.getStatus());
         return resp;
     }

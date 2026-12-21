@@ -37,7 +37,7 @@ export function CustomersPage() {
   const [showDuplicates, setShowDuplicates] = useState(false);
 
   const canManage = hasPermission('CUSTOMER_MANAGE');
-  const canMerge = hasPermission('CRM_DATA_MANAGE') || canManage;
+  const canDataManage = hasPermission('CRM_DATA_MANAGE');
 
   const { data: page, isLoading } = useQuery<PageResponse<Customer>>({
     queryKey: ['customers', q, segment],
@@ -57,6 +57,7 @@ export function CustomersPage() {
     recentOrders: { id: number; orderNumber: string; status: string; totalAmount: number; placedAt: string }[];
     notes?: CustomerNote[];
     timeline?: TimelineEvent[];
+    loyaltyTransactions?: { id: number; transactionType: string; points: number; balanceAfter: number; description?: string; createdAt?: string; referenceType?: string }[];
   }>({
     queryKey: ['customer', selected?.id],
     queryFn: () => apiGet(`/customers/${selected!.id}`),
@@ -151,7 +152,7 @@ export function CustomersPage() {
   const { data: duplicates = [] } = useQuery<DuplicatePair[]>({
     queryKey: ['crm-duplicates'],
     queryFn: () => apiGet<DuplicatePair[]>('/crm/duplicates').catch(() => [] as DuplicatePair[]),
-    enabled: canMerge && showDuplicates,
+    enabled: canDataManage && showDuplicates,
   });
 
   return (
@@ -170,7 +171,7 @@ export function CustomersPage() {
                 Recalculate segments
               </Button>
             )}
-            {canMerge && (
+            {canDataManage && (
               <Button variant="secondary" size="sm" icon={<GitMerge className="h-4 w-4" />} onClick={() => setShowDuplicates(true)}>
                 Merge duplicates
               </Button>
@@ -358,6 +359,28 @@ export function CustomersPage() {
                         onRedeem={(points, reason) => redeem.mutate({ customerId: selected.id, points, reason })}
                       />
                     )}
+                    <div>
+                      <p className="b9-eyebrow mb-2">Points ledger</p>
+                      {(detail.loyaltyTransactions ?? []).length === 0 ? (
+                        <p className="text-xs text-b9-muted">No loyalty transactions yet.</p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {(detail.loyaltyTransactions ?? []).slice(0, 20).map((t) => (
+                            <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-b9-border bg-b9-bg/50 px-3 py-2 text-xs">
+                              <div className="flex items-center gap-2">
+                                <Badge status={t.transactionType} />
+                                <span className="text-b9-muted">{t.description ?? '—'}</span>
+                              </div>
+                              <div className="flex items-center gap-3">
+                                <span className="font-semibold text-b9-gold">+{t.points}</span>
+                                <span className="text-b9-muted">bal {t.balanceAfter}</span>
+                                <span className="text-[10px] text-b9-muted">{t.createdAt ? fmtDateTime(t.createdAt) : ''}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </>
                 ) : (
                   <p className="text-sm text-b9-muted">No loyalty account linked.</p>
@@ -489,6 +512,7 @@ const TIMELINE_ICON: Record<string, React.ReactNode> = {
   NOTE: <StickyNote className="h-3.5 w-3.5" />,
   AUTOMATION: <Sparkles className="h-3.5 w-3.5" />,
   CAMPAIGN: <Send className="h-3.5 w-3.5" />,
+  VISIT: <Users className="h-3.5 w-3.5" />,
 };
 
 function TimelinePanel({ events }: { events: TimelineEvent[] }) {

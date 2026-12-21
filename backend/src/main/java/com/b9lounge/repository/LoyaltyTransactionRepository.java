@@ -9,4 +9,5 @@ import java.util.List;
 @Repository
 public interface LoyaltyTransactionRepository extends JpaRepository<LoyaltyTransaction, Long> {
     List<LoyaltyTransaction> findByLoyaltyAccountIdOrderByCreatedAtDesc(Long loyaltyAccountId);
+    List<LoyaltyTransaction> findByLoyaltyAccountId(Long loyaltyAccountId);
 }

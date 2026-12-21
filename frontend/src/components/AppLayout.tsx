@@ -58,8 +58,8 @@ const NAV: NavGroup[] = [
     label: 'Guests',
     items: [
       { to: '/customers', label: 'Customers & CRM', icon: <Users className="h-[18px] w-[18px]" />, permission: 'CUSTOMER_VIEW' },
-      { to: '/campaigns', label: 'Campaigns', icon: <Megaphone className="h-[18px] w-[18px]" />, permission: 'CUSTOMER_VIEW' },
-      { to: '/crm-analytics', label: 'Customer Insights', icon: <Activity className="h-[18px] w-[18px]" />, permission: 'CUSTOMER_VIEW' },
+      { to: '/campaigns', label: 'Campaigns', icon: <Megaphone className="h-[18px] w-[18px]" />, permission: ['CRM_CAMPAIGN_MANAGE', 'CRM_AUTOMATION_MANAGE'] },
+      { to: '/crm-analytics', label: 'Customer Insights', icon: <Activity className="h-[18px] w-[18px]" />, permission: 'CRM_DATA_MANAGE' },
       { to: '/feedback', label: 'Feedback', icon: <MessageSquareHeart className="h-[18px] w-[18px]" />, permission: 'FEEDBACK_VIEW' },
     ],
   },

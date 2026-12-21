@@ -114,6 +114,19 @@ public class AutomationService {
         if (body.template() == null || body.template().isBlank()) {
             throw ApiException.badRequest("TEMPLATE_REQUIRED", "Message template is required");
         }
+        if (body.template().length() > 2000) {
+            throw ApiException.badRequest("TEMPLATE_TOO_LONG", "Message template must be 2000 characters or fewer");
+        }
+        if (body.name().trim().length() > 150) {
+            throw ApiException.badRequest("NAME_TOO_LONG", "Automation name must be 150 characters or fewer");
+        }
+        if (body.status() != null && !body.status().isBlank()
+                && !Set.of("ACTIVE", "PAUSED").contains(body.status().toUpperCase())) {
+            throw ApiException.badRequest("INVALID_STATUS", "Status must be ACTIVE or PAUSED");
+        }
+        if (body.bonusPoints() != null && (body.bonusPoints() < 0 || body.bonusPoints() > 100000)) {
+            throw ApiException.badRequest("INVALID_BONUS", "Bonus points must be between 0 and 100000");
+        }
         String channel = body.channel() == null ? "WHATSAPP" : body.channel().toUpperCase();
         if (!Set.of("WHATSAPP", "EMAIL", "SMS").contains(channel)) {
             throw ApiException.badRequest("INVALID_CHANNEL", "Channel must be WHATSAPP, EMAIL or SMS");
@@ -150,9 +163,18 @@ public class AutomationService {
         List<Map<String, Object>> results = new ArrayList<>();
         int totalSent = 0;
         for (CrmAutomation a : automationRepository.findByStatus("ACTIVE")) {
-            Map<String, Object> r = runOne(a);
-            totalSent += (int) r.get("sent");
-            results.add(r);
+            try {
+                Map<String, Object> r = runOne(a);
+                totalSent += (int) r.get("sent");
+                results.add(r);
+            } catch (Exception e) {
+                // One broken automation must not block the rest of the batch.
+                Map<String, Object> failed = new LinkedHashMap<>();
+                failed.put("automationId", a.getId());
+                failed.put("name", a.getName());
+                failed.put("error", e.getMessage());
+                results.add(failed);
+            }
         }
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("ran", results.size());
@@ -187,18 +209,28 @@ public class AutomationService {
                     ? reachableOnChannel(c, a.getChannel()) : true;
             if (!reachable) {
                 run.setStatus("SKIPPED");
-                runRepository.save(run);
+                try {
+                    runRepository.save(run);
+                } catch (org.springframework.dao.DataIntegrityViolationException dup) {
+                    // run_key already recorded — nothing to do
+                }
                 skipped++;
                 continue;
             }
             run.setStatus("SENT");
             int points = a.getBonusPoints() == null ? 0 : a.getBonusPoints();
+            try {
+                runRepository.save(run);
+            } catch (org.springframework.dao.DataIntegrityViolationException dup) {
+                // Another scheduler tick / manual run already claimed this run_key.
+                skipped++;
+                continue;
+            }
             if (points > 0) {
                 awardPoints(c, points, "Automation: " + a.getName(), a.getTriggerType());
                 run.setPointsAwarded(points);
                 pointsAwarded += points;
             }
-            runRepository.save(run);
             sent++;
         }
         a.setLastRunAt(LocalDateTime.now());

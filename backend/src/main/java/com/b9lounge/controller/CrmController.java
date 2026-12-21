@@ -161,13 +161,27 @@ public class CrmController {
         return ApiResponse.ok("Customer updated", customerRepository.save(c));
     }
 
+    private LocalDate parseDateOrThrow(String raw, String field) {
+        try {
+            return LocalDate.parse(raw.trim());
+        } catch (Exception e) {
+            throw ApiException.badRequest("INVALID_DATE", field + " must be a valid date (YYYY-MM-DD)");
+        }
+    }
+
     private void applyCustomer(Customer c, CustomerBody b) {
         if (b.fullName() != null && !b.fullName().isBlank()) c.setFullName(b.fullName().trim());
-        if (b.mobile() != null && !b.mobile().isBlank()) c.setMobile(b.mobile().trim());
+        if (b.mobile() != null && !b.mobile().isBlank()) {
+            String mobile = b.mobile().trim();
+            if (!mobile.matches("\\d{10,15}")) {
+                throw ApiException.badRequest("INVALID_MOBILE", "Enter a valid mobile number (10-15 digits)");
+            }
+            c.setMobile(mobile);
+        }
         if (b.email() != null) c.setEmail(b.email());
         if (b.gender() != null) c.setGender(b.gender());
-        if (b.dateOfBirth() != null && !b.dateOfBirth().isBlank()) c.setDateOfBirth(LocalDate.parse(b.dateOfBirth()));
-        if (b.anniversaryDate() != null && !b.anniversaryDate().isBlank()) c.setAnniversaryDate(LocalDate.parse(b.anniversaryDate()));
+        if (b.dateOfBirth() != null && !b.dateOfBirth().isBlank()) c.setDateOfBirth(parseDateOrThrow(b.dateOfBirth(), "Date of birth"));
+        if (b.anniversaryDate() != null && !b.anniversaryDate().isBlank()) c.setAnniversaryDate(parseDateOrThrow(b.anniversaryDate(), "Anniversary date"));
         if (b.marketingConsent() != null) c.setMarketingConsent(b.marketingConsent());
         if (b.consentWhatsapp() != null) c.setConsentWhatsapp(b.consentWhatsapp());
         if (b.consentEmail() != null) c.setConsentEmail(b.consentEmail());
@@ -229,7 +243,7 @@ public class CrmController {
     }
 
     @PostMapping("/crm/recalculate-segments")
-    @PreAuthorize("hasAuthority('PERM_CUSTOMER_MANAGE')")
+    @PreAuthorize("hasAuthority('PERM_CRM_DATA_MANAGE')")
     public ApiResponse<Map<String, Object>> recalculateSegments() {
         int changed = crmService.recalcAllSegments();
         return ApiResponse.ok("Segments recalculated", Map.of("changed", changed));
@@ -245,7 +259,7 @@ public class CrmController {
     }
 
     @PostMapping("/crm/merge")
-    @PreAuthorize("hasAuthority('PERM_CRM_DATA_MANAGE') or hasAuthority('PERM_CUSTOMER_MANAGE')")
+    @PreAuthorize("hasAuthority('PERM_CRM_DATA_MANAGE')")
     public ApiResponse<Map<String, Object>> merge(@Valid @RequestBody MergeBody body) {
         Customer primary = crmService.merge(body.primaryId(), body.secondaryId(), CurrentUser.get());
         return ApiResponse.ok("Customers merged", Map.of("primaryId", primary.getId(), "customerCode", primary.getCustomerCode()));
@@ -293,6 +307,8 @@ public class CrmController {
         if (!settings.loyaltyEnabled()) {
             throw ApiException.badRequest("LOYALTY_DISABLED", "Loyalty programme is disabled.");
         }
+        customerRepository.findById(customerId).orElseThrow(() ->
+                ApiException.notFound("CUSTOMER_NOT_FOUND", "Customer not found"));
         LoyaltyAccount account = loyaltyAccountRepository.findByCustomerId(customerId)
                 .orElseThrow(() -> ApiException.notFound("LOYALTY_ACCOUNT_NOT_FOUND", "Loyalty account not found"));
         applyLoyaltyPoints(account, body.points(), body.reason(), customerId);
@@ -352,9 +368,11 @@ public class CrmController {
         }
         final CustomerFeedback saved = feedbackRepository.save(fb);
         if (Boolean.TRUE.equals(saved.getIsComplaint())) {
-            notificationService.notify("COMPLAINT", "New customer complaint",
-                    "A customer complaint was submitted (rating " + saved.getOverallRating() + "/5).",
+            String msg = "A customer complaint was submitted (rating " + saved.getOverallRating() + "/5).";
+            notificationService.notify("COMPLAINT", "New customer complaint", msg,
                     "WARNING", "GENERAL_MANAGER", null, "FEEDBACK", saved.getId());
+            notificationService.notify("COMPLAINT", "New customer complaint", msg,
+                    "WARNING", "OWNER", null, "FEEDBACK", saved.getId());
         }
         return ApiResponse.ok("Thank you for your feedback", Map.of("id", saved.getId()));
     }
@@ -390,6 +408,9 @@ public class CrmController {
         if (Set.of("RESOLVED", "DISMISSED").contains(status)) {
             fb.setResolvedBy(CurrentUser.id());
             fb.setResolvedAt(LocalDateTime.now());
+        } else {
+            fb.setResolvedBy(null);
+            fb.setResolvedAt(null);
         }
         return ApiResponse.ok("Feedback updated", feedbackRepository.save(fb));
     }

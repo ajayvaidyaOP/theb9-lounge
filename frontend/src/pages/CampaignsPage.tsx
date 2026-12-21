@@ -45,7 +45,7 @@ export function CampaignsPage() {
   const queryClient = useQueryClient();
   const { hasPermission } = useAuthStore();
   const { success, error: toastError } = useUiStore();
-  const [tab, setTab] = useState<CampaignTab>('campaigns');
+  const [tab, setTab] = useState<CampaignTab>(() => (hasPermission('CRM_CAMPAIGN_MANAGE') ? 'campaigns' : 'automations'));
 
   const canCampaign = hasPermission('CRM_CAMPAIGN_MANAGE');
   const canAutomate = hasPermission('CRM_AUTOMATION_MANAGE');

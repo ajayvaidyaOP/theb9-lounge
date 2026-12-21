@@ -35,6 +35,8 @@ public class CrmService {
     private final ReservationRepository reservationRepository;
     private final CampaignRecipientRepository recipientRepository;
     private final CrmAutomationRunRepository automationRunRepository;
+    private final CustomerAddressRepository addressRepository;
+    private final InvoiceRepository invoiceRepository;
     private final SettingsService settings;
     private final AuditService auditService;
 
@@ -43,8 +45,9 @@ public class CrmService {
                       LoyaltyTransactionRepository loyaltyTransactionRepository,
                       CustomerFeedbackRepository feedbackRepository, OrderRepository orderRepository,
                       ReservationRepository reservationRepository, CampaignRecipientRepository recipientRepository,
-                      CrmAutomationRunRepository automationRunRepository, SettingsService settings,
-                      AuditService auditService) {
+                      CrmAutomationRunRepository automationRunRepository,
+                      CustomerAddressRepository addressRepository, InvoiceRepository invoiceRepository,
+                      SettingsService settings, AuditService auditService) {
         this.customerRepository = customerRepository;
         this.visitRepository = visitRepository;
         this.noteRepository = noteRepository;
@@ -55,6 +58,8 @@ public class CrmService {
         this.reservationRepository = reservationRepository;
         this.recipientRepository = recipientRepository;
         this.automationRunRepository = automationRunRepository;
+        this.addressRepository = addressRepository;
+        this.invoiceRepository = invoiceRepository;
         this.settings = settings;
         this.auditService = auditService;
     }
@@ -96,15 +101,30 @@ public class CrmService {
     public String deriveSegment(Customer c) {
         int visits = c.getTotalVisits() == null ? 0 : c.getTotalVisits();
         BigDecimal spend = Money.nz(c.getTotalSpend());
-        LocalDateTime last = c.getLastVisitAt();
+        LocalDateTime last = effectiveLastActivity(c);
         boolean dormant = last != null && last.isBefore(LocalDateTime.now().minusDays(DORMANT_DAYS))
                 && !Boolean.TRUE.equals(c.getIsVip());
         if (Boolean.TRUE.equals(c.getIsVip())) return "VIP";
         if (dormant) return "DORMANT";
-        if (visits == 0) return "NEW";
-        if (visits == 1) return "NEW";
+        if (visits <= 1) return "NEW";
         if (visits >= 5 || spend.compareTo(new BigDecimal("20000")) >= 0) return "FREQUENT";
         return "REGULAR";
+    }
+
+    /**
+     * Last activity timestamp for a guest. Falls back to the most recent visit row and then
+     * to the customer's creation timestamp, so legacy/seeded guests with a null
+     * {@code last_visit_at} are not misclassified as dormant / high churn risk.
+     */
+    public LocalDateTime effectiveLastActivity(Customer c) {
+        if (c.getLastVisitAt() != null) return c.getLastVisitAt();
+        if (c.getId() != null) {
+            List<CustomerVisit> visits = visitRepository.findByCustomerIdOrderByVisitDateDesc(c.getId());
+            if (!visits.isEmpty() && visits.get(0).getVisitDate() != null) {
+                return visits.get(0).getVisitDate().atStartOfDay();
+            }
+        }
+        return c.getCreatedAt();
     }
 
     public String recalcSegment(Customer c) {
@@ -224,9 +244,13 @@ public class CrmService {
         if (content == null || content.isBlank()) {
             throw ApiException.badRequest("EMPTY_NOTE", "Note content is required");
         }
+        String type = noteType == null || noteType.isBlank() ? "GENERAL" : noteType.trim().toUpperCase();
+        if (!Set.of("GENERAL", "PREFERENCE", "OCCASION", "FOLLOW_UP", "COMPLAINT", "NOTE").contains(type)) {
+            throw ApiException.badRequest("INVALID_NOTE_TYPE", "Unsupported note type");
+        }
         CustomerNote note = new CustomerNote();
         note.setCustomerId(customerId);
-        note.setNoteType(noteType == null || noteType.isBlank() ? "NOTE" : noteType.toUpperCase());
+        note.setNoteType(type);
         note.setContent(content.trim());
         note.setCreatedBy(actor != null ? actor.getId() : null);
         note.setCreatedByName(actor != null ? actor.getFullName() : null);
@@ -246,7 +270,7 @@ public class CrmService {
 
         long vip = 0, repeat = 0, dormant = 0, atRisk = 0, newGuests = 0;
         BigDecimal totalSpend = BigDecimal.ZERO;
-        double rSum = 0, fSum = 0, mSum = 0;
+        double rSum = 0, fSum = 0, mSum = 0, clvSum = 0;
         List<Map<String, Object>> topClv = new ArrayList<>();
         Map<String, Long> segmentCounts = new LinkedHashMap<>();
         for (String s : List.of("NEW", "REGULAR", "FREQUENT", "VIP", "DORMANT")) segmentCounts.put(s, 0L);
@@ -260,9 +284,10 @@ public class CrmService {
             if ("DORMANT".equals(seg)) dormant++;
             if ((c.getTotalVisits() == null ? 0 : c.getTotalVisits()) <= 1
                     && c.getCreatedAt() != null && c.getCreatedAt().isAfter(LocalDateTime.now().minusDays(30))) newGuests++;
-            if (c.getLastVisitAt() != null
-                    && c.getLastVisitAt().isBefore(LocalDateTime.now().minusDays(60))
-                    && c.getLastVisitAt().isAfter(LocalDateTime.now().minusDays(DORMANT_DAYS))) atRisk++;
+            LocalDateTime lastActivity = effectiveLastActivity(c);
+            if (lastActivity != null
+                    && lastActivity.isBefore(LocalDateTime.now().minusDays(60))
+                    && lastActivity.isAfter(LocalDateTime.now().minusDays(DORMANT_DAYS))) atRisk++;
 
             BigDecimal spend = Money.nz(c.getTotalSpend());
             totalSpend = totalSpend.add(spend);
@@ -276,15 +301,17 @@ public class CrmService {
             else visitBuckets[5]++;
 
             // Recency (0-1, higher = more recent), frequency (visits), monetary (spend).
-            long daysSince = c.getLastVisitAt() == null
-                    ? 365
-                    : ChronoUnit.DAYS.between(c.getLastVisitAt(), LocalDateTime.now());
-            double recency = Math.max(0, 1 - Math.min(daysSince, 365) / 365.0);
+            boolean hasActivity = lastActivity != null;
+            long daysSince = hasActivity
+                    ? Math.max(0, ChronoUnit.DAYS.between(lastActivity, LocalDateTime.now()))
+                    : -1;
+            double recency = hasActivity ? Math.max(0, 1 - Math.min(daysSince, 365) / 365.0) : 0.0;
             rSum += recency;
             fSum += visits;
             mSum += spend.doubleValue();
 
-            double clv = spend.doubleValue() * (1 + Math.min(visits, 20) * 0.05);
+            double clv = clvOf(spend, visits);
+            clvSum += clv;
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", c.getId());
             row.put("customerCode", c.getCustomerCode());
@@ -293,9 +320,9 @@ public class CrmService {
             row.put("totalVisits", visits);
             row.put("totalSpend", Money.scale(spend));
             row.put("clv", BigDecimal.valueOf(clv).setScale(2, RoundingMode.HALF_UP));
-            row.put("lastVisitAt", c.getLastVisitAt() != null ? c.getLastVisitAt().toString() : null);
-            row.put("daysSinceVisit", c.getLastVisitAt() == null ? null : (int) daysSince);
-            row.put("churnRisk", churnRisk(daysSince, visits));
+            row.put("lastVisitAt", lastActivity != null ? lastActivity.toString() : null);
+            row.put("daysSinceVisit", hasActivity ? (int) daysSince : null);
+            row.put("churnRisk", hasActivity ? churnRisk(daysSince, visits) : "NEW");
             topClv.add(row);
         }
         topClv.sort((a, b) -> ((BigDecimal) b.get("clv")).compareTo((BigDecimal) a.get("clv")));
@@ -312,7 +339,7 @@ public class CrmService {
         resp.put("avgVisits", total == 0 ? 0 : Math.round((fSum / total) * 10.0) / 10.0);
         resp.put("avgRecency", total == 0 ? 0 : Math.round((rSum / total) * 100.0) / 100.0);
         resp.put("avgClv", total == 0 ? BigDecimal.ZERO
-                : BigDecimal.valueOf(mSum * (1 + Math.min(fSum / total, 20) * 0.05) / total).setScale(2, RoundingMode.HALF_UP));
+                : BigDecimal.valueOf(clvSum / total).setScale(2, RoundingMode.HALF_UP));
         resp.put("segmentDistribution", segmentCounts);
         resp.put("visitDistribution", List.of(
                 Map.of("label", "0", "count", visitBuckets[0]),
@@ -323,6 +350,11 @@ public class CrmService {
                 Map.of("label", "10+", "count", visitBuckets[5])));
         resp.put("topCustomers", topClv.stream().limit(10).toList());
         return resp;
+    }
+
+    /** Customer lifetime value: lifetime spend scaled by repeat-visit depth (capped). */
+    private double clvOf(BigDecimal spend, int visits) {
+        return spend.doubleValue() * (1 + Math.min(Math.max(visits, 0), 20) * 0.05);
     }
 
     private String churnRisk(long daysSince, int visits) {
@@ -421,10 +453,15 @@ public class CrmService {
         recalcSegment(primary);
         primary = customerRepository.save(primary);
 
-        // Re-point child rows.
+        // Re-point child rows. Every table that becomes orphaned or cascade-deleted when the
+        // duplicate is removed must be moved onto the primary first.
         for (Order o : orderRepository.findByCustomerIdOrderByPlacedAtDesc(secondaryId)) {
             o.setCustomerId(primaryId);
             orderRepository.save(o);
+        }
+        for (Invoice i : invoiceRepository.findByCustomerId(secondaryId)) {
+            i.setCustomerId(primaryId);
+            invoiceRepository.save(i);
         }
         for (Reservation r : reservationRepository.findByCustomerIdOrderByStartTimeDesc(secondaryId)) {
             r.setCustomerId(primaryId);
@@ -442,7 +479,36 @@ public class CrmService {
             v.setCustomerId(primaryId);
             visitRepository.save(v);
         }
-        // Loyalty: move points into the primary account, ledger entry for the transfer.
+        for (CustomerAddress a : addressRepository.findByCustomerId(secondaryId)) {
+            a.setCustomerId(primaryId);
+            addressRepository.save(a);
+        }
+        // Campaign delivery history would be cascade-deleted with the duplicate — move it across.
+        for (CampaignRecipient rec : recipientRepository.findByCustomerIdOrderByCreatedAtDesc(secondaryId)) {
+            rec.setCustomerId(primaryId);
+            recipientRepository.save(rec);
+        }
+        // Automation runs: move them across, de-duplicating the per-year run_key so the
+        // primary is never messaged twice for the same event.
+        for (CrmAutomationRun run : automationRunRepository.findByCustomerIdOrderByCreatedAtDesc(secondaryId)) {
+            String oldKey = run.getRunKey();
+            String newKey = oldKey;
+            if (oldKey != null) {
+                String[] parts = oldKey.split(":");
+                if (parts.length == 4) {
+                    newKey = parts[0] + ":" + parts[1] + ":" + primaryId + ":" + parts[3];
+                }
+            }
+            if (newKey != null && !newKey.equals(oldKey) && automationRunRepository.existsByRunKey(newKey)) {
+                automationRunRepository.delete(run);
+                continue;
+            }
+            run.setRunKey(newKey);
+            run.setCustomerId(primaryId);
+            automationRunRepository.save(run);
+        }
+        // Loyalty: move points into the primary account and re-point the secondary's ledger
+        // rows so the full points history survives the merge (accounts cascade-delete tx rows).
         loyaltyAccountRepository.findByCustomerId(secondaryId).ifPresent(sec -> {
             LoyaltyAccount pri = loyaltyAccountRepository.findByCustomerId(primaryId).orElseGet(() -> {
                 LoyaltyAccount a = new LoyaltyAccount();
@@ -461,6 +527,10 @@ public class CrmService {
             pri.setLifetimePoints(life);
             pri.setTier(tierFor(life));
             loyaltyAccountRepository.save(pri);
+            for (LoyaltyTransaction old : loyaltyTransactionRepository.findByLoyaltyAccountId(sec.getId())) {
+                old.setLoyaltyAccountId(pri.getId());
+                loyaltyTransactionRepository.save(old);
+            }
             LoyaltyTransaction tx = new LoyaltyTransaction();
             tx.setLoyaltyAccountId(pri.getId());
             tx.setTransactionType("TRANSFER");
@@ -470,11 +540,13 @@ public class CrmService {
             tx.setReferenceId(secondaryId);
             tx.setDescription("Points transferred from merged customer " + secondary.getCustomerCode());
             tx.setCreatedBy(actor != null ? actor.getId() : null);
+            tx.setCreatedAt(LocalDateTime.now());
             loyaltyTransactionRepository.save(tx);
             loyaltyAccountRepository.delete(sec);
         });
         auditService.log("CUSTOMER_MERGE", "CUSTOMER", String.valueOf(primaryId),
-                secondary.getCustomerCode() + " (" + secondary.getFullName() + ")",
+                secondary.getCustomerCode() + " (" + secondary.getFullName() + "): "
+                        + visits + " visits, " + Money.scale(spend) + " spend",
                 "Merged into " + primary.getCustomerCode());
         customerRepository.delete(secondary);
         return primary;

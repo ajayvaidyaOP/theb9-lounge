@@ -82,8 +82,8 @@ export default function App() {
         <Route path="/menu" element={<RequireAuth permission="MENU_VIEW"><MenuPage /></RequireAuth>} />
         <Route path="/reservations" element={<RequireAuth permission="RESERVATION_VIEW"><ReservationsPage /></RequireAuth>} />
         <Route path="/customers" element={<RequireAuth permission="CUSTOMER_VIEW"><CustomersPage /></RequireAuth>} />
-        <Route path="/campaigns" element={<RequireAuth permission="CUSTOMER_VIEW"><CampaignsPage /></RequireAuth>} />
-        <Route path="/crm-analytics" element={<RequireAuth permission="CUSTOMER_VIEW"><CrmAnalyticsPage /></RequireAuth>} />
+        <Route path="/campaigns" element={<RequireAuth permission={['CRM_CAMPAIGN_MANAGE', 'CRM_AUTOMATION_MANAGE']}><CampaignsPage /></RequireAuth>} />
+        <Route path="/crm-analytics" element={<RequireAuth permission="CRM_DATA_MANAGE"><CrmAnalyticsPage /></RequireAuth>} />
         <Route path="/feedback" element={<RequireAuth permission="FEEDBACK_VIEW"><FeedbackPage /></RequireAuth>} />
         <Route path="/inventory" element={<RequireAuth permission={['INVENTORY_VIEW', 'INVENTORY_MANAGE', 'PURCHASE_MANAGE']}><InventoryPage /></RequireAuth>} />
         <Route path="/staff" element={<RequireAuth permission={['USER_VIEW', 'STAFF_VIEW', 'SHIFT_MANAGE']}><StaffPage /></RequireAuth>} />

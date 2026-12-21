@@ -18,6 +18,7 @@ import java.util.Optional;
 public interface InvoiceRepository extends JpaRepository<Invoice, Long>, JpaSpecificationExecutor<Invoice> {
     Optional<Invoice> findByInvoiceNumber(String invoiceNumber);
     List<Invoice> findByOrderId(Long orderId);
+    List<Invoice> findByCustomerId(Long customerId);
     Page<Invoice> findByStatusOrderByCreatedAtDesc(String status, Pageable pageable);
     List<Invoice> findByCreatedAtBetween(LocalDateTime from, LocalDateTime to);
     List<Invoice> findByStatusInAndCreatedAtBetween(List<String> statuses, LocalDateTime from, LocalDateTime to);
