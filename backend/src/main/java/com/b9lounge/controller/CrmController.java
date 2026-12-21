@@ -545,9 +545,7 @@ public class CrmController {
     @PostMapping("/crm/automations/{id}/run")
     @PreAuthorize("hasAuthority('PERM_CRM_AUTOMATION_MANAGE')")
     public ApiResponse<Map<String, Object>> runAutomation(@PathVariable Long id) {
-        CrmAutomation automation = automationService.all().stream()
-                .filter(a -> a.getId().equals(id)).findFirst()
-                .orElseThrow(() -> ApiException.notFound("AUTOMATION_NOT_FOUND", "Automation not found"));
+        CrmAutomation automation = automationService.get(id);
         return ApiResponse.ok("Automation executed", automationService.runOne(automation));
     }
 

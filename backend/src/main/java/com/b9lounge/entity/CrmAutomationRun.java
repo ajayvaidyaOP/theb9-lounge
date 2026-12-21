@@ -37,6 +37,12 @@ public class CrmAutomationRun {
     @Column(name = "message")
     private String message;
 
+    @Column(name = "provider")
+    private String provider;
+
+    @Column(name = "error")
+    private String error;
+
     @Column(name = "points_awarded")
     private Integer pointsAwarded = 0;
 
@@ -126,4 +132,9 @@ public class CrmAutomationRun {
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
     }
+
+    public String getProvider() { return provider; }
+    public void setProvider(String provider) { this.provider = provider; }
+    public String getError() { return error; }
+    public void setError(String error) { this.error = error; }
 }

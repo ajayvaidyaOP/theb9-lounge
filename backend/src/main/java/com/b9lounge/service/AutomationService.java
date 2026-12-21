@@ -41,11 +41,13 @@ public class AutomationService {
     private final SettingsService settings;
     private final NotificationService notificationService;
     private final AuditService auditService;
+    private final MessagingGateway gateway;
 
     public AutomationService(CrmAutomationRepository automationRepository, CrmAutomationRunRepository runRepository,
                              CustomerRepository customerRepository, LoyaltyAccountRepository loyaltyAccountRepository,
                              LoyaltyTransactionRepository loyaltyTransactionRepository, SettingsService settings,
-                             NotificationService notificationService, AuditService auditService) {
+                             NotificationService notificationService, AuditService auditService,
+                             MessagingGateway gateway) {
         this.automationRepository = automationRepository;
         this.runRepository = runRepository;
         this.customerRepository = customerRepository;
@@ -54,6 +56,7 @@ public class AutomationService {
         this.settings = settings;
         this.notificationService = notificationService;
         this.auditService = auditService;
+        this.gateway = gateway;
     }
 
     // ---------------------------------------------------------------------
@@ -145,6 +148,10 @@ public class AutomationService {
         a.setConsentRequired(b.consentRequired() == null || b.consentRequired());
     }
 
+    public CrmAutomation get(Long id) {
+        return require(id);
+    }
+
     private CrmAutomation require(Long id) {
         return automationRepository.findById(id).orElseThrow(() ->
                 ApiException.notFound("AUTOMATION_NOT_FOUND", "Automation not found"));
@@ -217,7 +224,11 @@ public class AutomationService {
                 skipped++;
                 continue;
             }
-            run.setStatus("SENT");
+            // Deliver through the configured provider (or simulated when nothing is configured).
+            MessagingGateway.Result outcome = dispatch(a.getChannel(), c, message);
+            run.setStatus(outcome.status());
+            run.setProvider(outcome.provider());
+            run.setError(outcome.error());
             int points = a.getBonusPoints() == null ? 0 : a.getBonusPoints();
             try {
                 runRepository.save(run);
@@ -226,12 +237,13 @@ public class AutomationService {
                 skipped++;
                 continue;
             }
-            if (points > 0) {
+            if (points > 0 && "SENT".equals(outcome.status())) {
                 awardPoints(c, points, "Automation: " + a.getName(), a.getTriggerType());
                 run.setPointsAwarded(points);
+                runRepository.save(run);
                 pointsAwarded += points;
             }
-            sent++;
+            if ("SENT".equals(outcome.status())) sent++; else skipped++;
         }
         a.setLastRunAt(LocalDateTime.now());
         a.setUpdatedAt(LocalDateTime.now());
@@ -252,6 +264,7 @@ public class AutomationService {
         resp.put("sent", sent);
         resp.put("skipped", skipped);
         resp.put("pointsAwarded", pointsAwarded);
+        resp.put("deliveryMode", gateway.isLive(a.getChannel()) ? "LIVE" : "SIMULATED");
         return resp;
     }
 
@@ -284,6 +297,12 @@ public class AutomationService {
             }
         }
         return out;
+    }
+
+    /** Delivers an automation message through the shared CRM gateway (real or simulated). */
+    protected MessagingGateway.Result dispatch(String channel, Customer c, String message) {
+        String target = "EMAIL".equalsIgnoreCase(channel) ? c.getEmail() : c.getMobile();
+        return gateway.send(channel, target, null, message);
     }
 
     private boolean reachableOnChannel(Customer c, String channel) {

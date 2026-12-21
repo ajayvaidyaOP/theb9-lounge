@@ -415,6 +415,7 @@ export interface CampaignRecipient {
   mobile?: string;
   email?: string;
   status: string;
+  provider?: string;
   rendered?: string;
   error?: string;
   createdAt?: string;
@@ -447,6 +448,8 @@ export interface CrmAutomationRun {
   status: string;
   message?: string;
   pointsAwarded?: number;
+  provider?: string;
+  error?: string;
   runKey?: string;
   createdAt?: string;
 }

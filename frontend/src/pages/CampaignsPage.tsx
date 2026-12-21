@@ -19,6 +19,7 @@ const TRIGGERS = ['BIRTHDAY', 'ANNIVERSARY', 'WINBACK', 'CUSTOM'];
 interface CampaignOverview {
   campaigns: CrmCampaign[];
   stats: { total: number; sent: number; draft: number; scheduled: number };
+  deliveryModes?: { email?: string; sms?: string; whatsapp?: string };
 }
 
 interface CampaignDetail {
@@ -202,6 +203,22 @@ export function CampaignsPage() {
         />
       </div>
 
+      {overview?.deliveryModes && (
+        <div className={`mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-3 py-2 text-[11px] ${
+          [overview.deliveryModes.email, overview.deliveryModes.sms, overview.deliveryModes.whatsapp].some((m) => m === 'LIVE')
+            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+            : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+        }`}>
+          <span className="font-semibold">Delivery:</span>
+          <span>Email · {overview.deliveryModes.email === 'LIVE' ? 'live (SMTP)' : 'simulated'}</span>
+          <span>· SMS · {overview.deliveryModes.sms === 'LIVE' ? 'live gateway' : 'simulated'}</span>
+          <span>· WhatsApp · {overview.deliveryModes.whatsapp === 'LIVE' ? 'live gateway' : 'simulated'}</span>
+          {![overview.deliveryModes.email, overview.deliveryModes.sms, overview.deliveryModes.whatsapp].includes('LIVE') && (
+            <span className="text-amber-300/80">— configure a provider in Settings → CRM &amp; Messaging to actually send messages.</span>
+          )}
+        </div>
+      )}
+
       <div className="mb-4">
         <Tabs<CampaignTab> tabs={tabList} value={tab} onChange={setTab} />
       </div>
@@ -243,12 +260,12 @@ export function CampaignsPage() {
                       <td className="text-xs text-b9-muted">{num(c.totalRecipients ?? 0)}</td>
                       <td><Badge status={c.status} /></td>
                       <td className="text-xs text-b9-muted">
-                        {c.status === 'SENT' ? `${num(c.sentCount ?? 0)} sent${c.failedCount ? ` · ${c.failedCount} failed` : ''}` : '—'}
+                        {c.status === 'SENT' || c.status === 'FAILED' ? `${num(c.sentCount ?? 0)} sent${c.failedCount ? ` · ${c.failedCount} failed` : ''}` : '—'}
                       </td>
                       <td className="text-xs text-b9-muted">{c.createdAt ? fmtDateTime(c.createdAt) : '—'}</td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <div className="flex justify-end gap-1">
-                          {canCampaign && (c.status === 'DRAFT' || c.status === 'SCHEDULED') && (
+                          {canCampaign && (c.status === 'DRAFT' || c.status === 'SCHEDULED' || c.status === 'FAILED') && (
                             <Button size="sm" variant="secondary" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setBuilder(c)}>
                               Edit
                             </Button>
@@ -258,12 +275,12 @@ export function CampaignsPage() {
                               Send
                             </Button>
                           )}
-                          {canCampaign && (c.status === 'DRAFT' || c.status === 'SCHEDULED') && (
+                          {canCampaign && (c.status === 'DRAFT' || c.status === 'SCHEDULED' || c.status === 'FAILED') && (
                             <Button size="sm" variant="ghost" icon={<XCircle className="h-3.5 w-3.5" />} onClick={() => cancelCampaign.mutate(c.id)}>
                               Cancel
                             </Button>
                           )}
-                          {canCampaign && (c.status === 'DRAFT' || c.status === 'CANCELLED') && (
+                          {canCampaign && (c.status === 'DRAFT' || c.status === 'CANCELLED' || c.status === 'FAILED') && (
                             <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setConfirmDelete(c)}>
                               Delete
                             </Button>
@@ -611,6 +628,11 @@ function CampaignDetailModal({ id, onClose, canSend }: { id: number; onClose: ()
                       <p className="text-[10px] text-b9-muted">{r.mobile ?? r.email ?? '—'}</p>
                     </div>
                     <div className="flex items-center gap-2">
+                      {r.provider && (
+                        <span className={`rounded border px-1.5 py-0.5 text-[10px] ${
+                          r.provider === 'SIMULATED' ? 'border-amber-500/30 text-amber-300' : 'border-emerald-500/30 text-emerald-300'
+                        }`}>{r.provider === 'SIMULATED' ? 'simulated' : r.provider}</span>
+                      )}
                       {r.rendered && <span className="max-w-[260px] truncate text-b9-muted">{r.rendered}</span>}
                       <Badge status={r.status} />
                     </div>

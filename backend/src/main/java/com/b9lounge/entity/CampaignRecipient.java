@@ -41,6 +41,9 @@ public class CampaignRecipient {
     @Column(name = "rendered")
     private String rendered;
 
+    @Column(name = "provider")
+    private String provider;
+
     @Column(name = "error")
     private String error;
 
@@ -126,4 +129,7 @@ public class CampaignRecipient {
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
     }
+
+    public String getProvider() { return provider; }
+    public void setProvider(String provider) { this.provider = provider; }
 }

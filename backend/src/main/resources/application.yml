@@ -118,6 +118,12 @@ management:
   endpoint:
     health:
       show-details: when_authorized
+  health:
+    # The SMTP health indicator reports DOWN whenever no mail server is reachable, which
+    # would take the whole /actuator/health endpoint down on any deployment without SMTP.
+    # CRM mail delivery is optional (it falls back to simulated), so disable that probe.
+    mail:
+      enabled: false
   prometheus:
     metrics:
       export:

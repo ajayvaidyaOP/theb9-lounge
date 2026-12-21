@@ -43,6 +43,12 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.fail("Validation failed", errors, "VALIDATION_ERROR"));
     }
 
+    @ExceptionHandler({java.time.format.DateTimeParseException.class, java.time.DateTimeException.class})
+    public ResponseEntity<ApiResponse<Object>> handleBadDate(Exception ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.fail("Invalid date/time value", "INVALID_DATE"));
+    }
+
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
             MissingServletRequestParameterException.class})
     public ResponseEntity<ApiResponse<Object>> handleBadPayload(Exception ex) {
@@ -69,7 +75,9 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.fail("This operation conflicts with existing data", "DATA_CONFLICT"));
     }
 
-    @ExceptionHandler({NoHandlerFoundException.class})
+    @ExceptionHandler({NoHandlerFoundException.class,
+            org.springframework.web.servlet.resource.NoResourceFoundException.class,
+            org.springframework.web.servlet.NoHandlerFoundException.class})
     public ResponseEntity<ApiResponse<Object>> handleNotFound(Exception ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ApiResponse.fail("Resource not found", "NOT_FOUND"));

@@ -20,7 +20,7 @@ interface TaxCategory {
   isActive: boolean;
 }
 
-type Tab = 'general' | 'tax' | 'qr' | 'operations';
+type Tab = 'general' | 'tax' | 'qr' | 'operations' | 'crm';
 
 const CATEGORY_META: Record<string, { label: string; icon: React.ReactNode; hint: string }> = {
   GENERAL: { label: 'Restaurant profile', icon: <Building2 className="h-4 w-4" />, hint: 'Name, address and branding shown across the system and receipts.' },
@@ -75,7 +75,10 @@ export function SettingsPage() {
   }, [settings]);
 
   const activeCategories: string[] =
-    tab === 'general' ? ['GENERAL', 'BUSINESS'] : tab === 'qr' ? ['QR_SECURITY', 'ALCOHOL'] : tab === 'operations' ? ['OPERATIONS', 'NOTIFICATION', 'LOYALTY', 'FEEDBACK'] : [];
+    tab === 'general' ? ['GENERAL', 'BUSINESS']
+      : tab === 'qr' ? ['QR_SECURITY', 'ALCOHOL']
+        : tab === 'operations' ? ['OPERATIONS', 'NOTIFICATION', 'LOYALTY', 'FEEDBACK']
+          : tab === 'crm' ? ['CRM', 'MESSAGING'] : [];
 
   function valueOf(s: RestaurantSetting): string {
     return draft[s.settingKey] ?? s.settingValue ?? '';
@@ -113,6 +116,7 @@ export function SettingsPage() {
           { id: 'qr', label: 'QR Security' },
           { id: 'tax', label: 'Tax Categories', count: taxes.length },
           { id: 'operations', label: 'Operations' },
+          { id: 'crm', label: 'CRM & Messaging' },
         ]}
         value={tab}
         onChange={setTab}

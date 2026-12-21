@@ -441,7 +441,9 @@ public class CrmService {
         if (primary.getAnniversaryDate() == null) primary.setAnniversaryDate(secondary.getAnniversaryDate());
         if (primary.getEmail() == null || primary.getEmail().isBlank()) primary.setEmail(secondary.getEmail());
         if (secondary.getNotes() != null && !secondary.getNotes().isBlank()) {
-            String merged = (primary.getNotes() == null ? "" : primary.getNotes() + "\n") + secondary.getNotes();
+            String base = primary.getNotes() == null ? "" : primary.getNotes();
+            String merged = base.isBlank() ? secondary.getNotes() : base + "\n" + secondary.getNotes();
+            if (merged.length() > 1000) merged = merged.substring(merged.length() - 1000);
             primary.setNotes(merged);
         }
         // Merge consent: any positive consent is kept.
@@ -452,6 +454,47 @@ public class CrmService {
         primary.setIsVip(Boolean.TRUE.equals(primary.getIsVip()) || Boolean.TRUE.equals(secondary.getIsVip()));
         recalcSegment(primary);
         primary = customerRepository.save(primary);
+
+        // Loyalty first: move the secondary's points + ledger onto the primary account so
+        // nothing is lost to the account cascade. Done before child rows because the ledger
+        // is keyed by loyalty account, not customer.
+        LoyaltyAccount secondaryAccount = loyaltyAccountRepository.findByCustomerId(secondaryId).orElse(null);
+        LoyaltyAccount effectivePrimaryAccount = loyaltyAccountRepository.findByCustomerId(primaryId).orElse(null);
+        if (secondaryAccount != null) {
+            effectivePrimaryAccount = loyaltyAccountRepository.findByCustomerId(primaryId).orElseGet(() -> {
+                LoyaltyAccount a = new LoyaltyAccount();
+                a.setCustomerId(primaryId);
+                a.setPointsBalance(0);
+                a.setLifetimePoints(0);
+                a.setTier("BRONZE");
+                a.setMembershipPlan("B9 REWARDS");
+                a.setIsActive(true);
+                return loyaltyAccountRepository.save(a);
+            });
+            int transfer = secondaryAccount.getPointsBalance() == null ? 0 : secondaryAccount.getPointsBalance();
+            int life = (secondaryAccount.getLifetimePoints() == null ? 0 : secondaryAccount.getLifetimePoints())
+                    + (effectivePrimaryAccount.getLifetimePoints() == null ? 0 : effectivePrimaryAccount.getLifetimePoints());
+            effectivePrimaryAccount.setPointsBalance((effectivePrimaryAccount.getPointsBalance() == null ? 0 : effectivePrimaryAccount.getPointsBalance()) + transfer);
+            effectivePrimaryAccount.setLifetimePoints(life);
+            effectivePrimaryAccount.setTier(tierFor(life));
+            loyaltyAccountRepository.save(effectivePrimaryAccount);
+            for (LoyaltyTransaction old : loyaltyTransactionRepository.findByLoyaltyAccountId(secondaryAccount.getId())) {
+                old.setLoyaltyAccountId(effectivePrimaryAccount.getId());
+                loyaltyTransactionRepository.save(old);
+            }
+            if (transfer > 0) {
+                LoyaltyTransaction transferTx = new LoyaltyTransaction();
+                transferTx.setLoyaltyAccountId(effectivePrimaryAccount.getId());
+                transferTx.setTransactionType("TRANSFER");
+                transferTx.setPoints(transfer);
+                transferTx.setBalanceAfter(effectivePrimaryAccount.getPointsBalance());
+                transferTx.setDescription("Points transferred from merged customer");
+                transferTx.setReferenceType("MERGE");
+                transferTx.setReferenceId(primaryId);
+                transferTx.setCreatedAt(LocalDateTime.now());
+                loyaltyTransactionRepository.save(transferTx);
+            }
+        }
 
         // Re-point child rows. Every table that becomes orphaned or cascade-deleted when the
         // duplicate is removed must be moved onto the primary first.
@@ -507,43 +550,10 @@ public class CrmService {
             run.setCustomerId(primaryId);
             automationRunRepository.save(run);
         }
-        // Loyalty: move points into the primary account and re-point the secondary's ledger
-        // rows so the full points history survives the merge (accounts cascade-delete tx rows).
-        loyaltyAccountRepository.findByCustomerId(secondaryId).ifPresent(sec -> {
-            LoyaltyAccount pri = loyaltyAccountRepository.findByCustomerId(primaryId).orElseGet(() -> {
-                LoyaltyAccount a = new LoyaltyAccount();
-                a.setCustomerId(primaryId);
-                a.setPointsBalance(0);
-                a.setLifetimePoints(0);
-                a.setTier("BRONZE");
-                a.setMembershipPlan("B9 REWARDS");
-                a.setIsActive(true);
-                return loyaltyAccountRepository.save(a);
-            });
-            int transfer = sec.getPointsBalance() == null ? 0 : sec.getPointsBalance();
-            int life = (sec.getLifetimePoints() == null ? 0 : sec.getLifetimePoints())
-                    + (pri.getLifetimePoints() == null ? 0 : pri.getLifetimePoints());
-            pri.setPointsBalance((pri.getPointsBalance() == null ? 0 : pri.getPointsBalance()) + transfer);
-            pri.setLifetimePoints(life);
-            pri.setTier(tierFor(life));
-            loyaltyAccountRepository.save(pri);
-            for (LoyaltyTransaction old : loyaltyTransactionRepository.findByLoyaltyAccountId(sec.getId())) {
-                old.setLoyaltyAccountId(pri.getId());
-                loyaltyTransactionRepository.save(old);
-            }
-            LoyaltyTransaction tx = new LoyaltyTransaction();
-            tx.setLoyaltyAccountId(pri.getId());
-            tx.setTransactionType("TRANSFER");
-            tx.setPoints(transfer);
-            tx.setBalanceAfter(pri.getPointsBalance());
-            tx.setReferenceType("MERGE");
-            tx.setReferenceId(secondaryId);
-            tx.setDescription("Points transferred from merged customer " + secondary.getCustomerCode());
-            tx.setCreatedBy(actor != null ? actor.getId() : null);
-            tx.setCreatedAt(LocalDateTime.now());
-            loyaltyTransactionRepository.save(tx);
-            loyaltyAccountRepository.delete(sec);
-        });
+        // The duplicate's now-empty loyalty account is removed (its ledger was moved above).
+        if (secondaryAccount != null) {
+            loyaltyAccountRepository.delete(secondaryAccount);
+        }
         auditService.log("CUSTOMER_MERGE", "CUSTOMER", String.valueOf(primaryId),
                 secondary.getCustomerCode() + " (" + secondary.getFullName() + "): "
                         + visits + " visits, " + Money.scale(spend) + " spend",

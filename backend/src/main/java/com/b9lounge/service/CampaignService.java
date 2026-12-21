@@ -19,10 +19,10 @@ import java.util.*;
  * CRM campaigns: build a consent-aware audience from segment/spend/recency filters,
  * preview it, then dispatch a personalised message per recipient and record the outcome.
  *
- * <p>No external gateway is wired in this build: dispatch is simulated and every send is
- * persisted in campaign_recipients (status + rendered message) so delivery history, open
- * follow-ups and audit are real. Plugging a WhatsApp/SMS/email provider in later only
- * needs to replace {@link #dispatch(String, String, String, String)}.</p>
+ * <p>Delivery goes through {@link MessagingGateway}: real SMTP / SMS gateway / WhatsApp Cloud
+ * API when configured in settings, otherwise simulated (provider = 'SIMULATED'). Every send
+ * is persisted in campaign_recipients (status, provider, rendered message, error) so
+ * delivery history, follow-ups and audit are real.</p>
  */
 @Service
 public class CampaignService {
@@ -35,16 +35,19 @@ public class CampaignService {
     private final SettingsService settings;
     private final NotificationService notificationService;
     private final AuditService auditService;
+    private final MessagingGateway gateway;
 
     public CampaignService(CampaignRepository campaignRepository, CampaignRecipientRepository recipientRepository,
                            CustomerRepository customerRepository, SettingsService settings,
-                           NotificationService notificationService, AuditService auditService) {
+                           NotificationService notificationService, AuditService auditService,
+                           MessagingGateway gateway) {
         this.campaignRepository = campaignRepository;
         this.recipientRepository = recipientRepository;
         this.customerRepository = customerRepository;
         this.settings = settings;
         this.notificationService = notificationService;
         this.auditService = auditService;
+        this.gateway = gateway;
     }
 
     // ---------------------------------------------------------------------
@@ -115,8 +118,8 @@ public class CampaignService {
     @Transactional
     public Campaign update(Long id, CampaignBody body, AuthUser actor) {
         Campaign c = require(id);
-        if (!Set.of("DRAFT", "SCHEDULED").contains(c.getStatus())) {
-            throw ApiException.badRequest("CAMPAIGN_LOCKED", "Only draft or scheduled campaigns can be edited");
+        if (!Set.of("DRAFT", "SCHEDULED", "FAILED").contains(c.getStatus())) {
+            throw ApiException.badRequest("CAMPAIGN_LOCKED", "Only draft, scheduled or failed campaigns can be edited");
         }
         validate(body);
         apply(c, body);
@@ -188,7 +191,7 @@ public class CampaignService {
     @Transactional
     public Campaign schedule(Long id, String scheduledAt) {
         Campaign c = require(id);
-        if (!Set.of("DRAFT", "SCHEDULED").contains(c.getStatus())) {
+        if (!Set.of("DRAFT", "SCHEDULED", "FAILED").contains(c.getStatus())) {
             throw ApiException.badRequest("CAMPAIGN_LOCKED", "Campaign has already been sent");
         }
         if (scheduledAt == null || scheduledAt.isBlank()) {
@@ -214,8 +217,8 @@ public class CampaignService {
     @Transactional
     public void delete(Long id) {
         Campaign c = require(id);
-        if (!Set.of("DRAFT", "CANCELLED").contains(c.getStatus())) {
-            throw ApiException.badRequest("CAMPAIGN_LOCKED", "Only draft or cancelled campaigns can be deleted");
+        if (!Set.of("DRAFT", "CANCELLED", "FAILED").contains(c.getStatus())) {
+            throw ApiException.badRequest("CAMPAIGN_LOCKED", "Only draft, cancelled or failed campaigns can be deleted");
         }
         campaignRepository.delete(c);
     }
@@ -233,6 +236,8 @@ public class CampaignService {
         if ("CANCELLED".equals(c.getStatus())) {
             throw ApiException.badRequest("CAMPAIGN_CANCELLED", "A cancelled campaign cannot be sent");
         }
+        // FAILED (every delivery failed) is deliberately retryable: send() skips recipients
+        // already marked SENT in earlier attempts and re-attempts the rest.
         // A campaign left in SENDING after a crash / restart is recoverable once it is stale.
         if ("SENDING".equals(c.getStatus())) {
             LocalDateTime touched = c.getUpdatedAt() != null ? c.getUpdatedAt() : c.getCreatedAt();
@@ -264,14 +269,26 @@ public class CampaignService {
             r.setEmail(customer.getEmail());
             r.setRendered(render(c.getMessage(), customer));
             try {
-                String outcome = dispatch(c.getChannel(), customer.getMobile(), customer.getEmail(), r.getRendered());
-                r.setStatus(outcome == null ? "FAILED" : outcome);
+                String target = "EMAIL".equals(c.getChannel()) ? customer.getEmail() : customer.getMobile();
+                MessagingGateway.Result outcome = dispatch(c.getChannel(), target, c.getSubject(), r.getRendered());
+                r.setStatus(outcome.status());
+                r.setProvider(outcome.provider());
+                r.setError(outcome.error());
             } catch (Exception e) {
                 r.setStatus("FAILED");
+                r.setProvider("NONE");
                 r.setError(e.getMessage() == null ? "Dispatch failed" : e.getMessage().substring(0, Math.min(300, e.getMessage().length())));
             }
             r.setCreatedAt(LocalDateTime.now());
-            recipientRepository.save(r);
+            try {
+                recipientRepository.save(r);
+            } catch (Exception persistError) {
+                // Never let one bad row abort a send that has already been claimed (status SENDING):
+                // log and continue so the campaign can still be finalised.
+                org.slf4j.LoggerFactory.getLogger(CampaignService.class)
+                        .warn("Could not persist campaign recipient {} for campaign {}: {}",
+                                customer.getId(), c.getId(), persistError.getMessage());
+            }
         }
         int totalSent = (int) recipientRepository.countByCampaignIdAndStatus(c.getId(), "SENT");
         int totalFailed = (int) recipientRepository.countByCampaignIdAndStatus(c.getId(), "FAILED");
@@ -279,13 +296,17 @@ public class CampaignService {
         c.setSentCount(totalSent);
         c.setFailedCount(totalFailed);
         c.setSentAt(LocalDateTime.now());
-        c.setStatus("SENT");
+        // If every single delivery failed (e.g. the gateway is down), record FAILED so the
+        // UI/audit shows what happened and the operator can retry; otherwise SENT.
+        boolean allFailed = totalFailed > 0 && totalSent == 0 && totalFailed >= targets.size();
+        c.setStatus(allFailed ? "FAILED" : "SENT");
         c.setUpdatedAt(LocalDateTime.now());
         campaignRepository.save(c);
 
-        notificationService.notify("CRM_CAMPAIGN_SENT", "Campaign sent",
-                "Campaign \"" + c.getName() + "\" sent to " + totalSent + " guest(s).",
-                "INFO", "GENERAL_MANAGER", null, "CAMPAIGN", c.getId());
+        notificationService.notify("CRM_CAMPAIGN_SENT", allFailed ? "Campaign failed" : "Campaign sent",
+                "Campaign \"" + c.getName() + "\" " + (allFailed ? "failed for all " : "sent to ")
+                        + totalSent + (allFailed ? "" : " guest(s)") + (totalFailed > 0 ? " (" + totalFailed + " failed)" : "") + ".",
+                allFailed ? "ERROR" : "INFO", "GENERAL_MANAGER", null, "CAMPAIGN", c.getId());
         auditService.log("CAMPAIGN_SENT", "CAMPAIGN", String.valueOf(c.getId()), null,
                 c.getName() + " → " + totalSent + " sent, " + totalFailed + " failed");
 
@@ -295,16 +316,17 @@ public class CampaignService {
         resp.put("sent", totalSent);
         resp.put("failed", totalFailed);
         resp.put("status", c.getStatus());
+        // Honest delivery mode: SIMULATED unless a real provider is configured for the channel.
+        resp.put("deliveryMode", gateway.isLive(c.getChannel()) ? "LIVE" : "SIMULATED");
         return resp;
     }
 
     /**
-     * Channel dispatch stub. Returns "SENT" on success. Replace the body with a real
-     * WhatsApp Business / Twilio / SMTP call when a provider is configured.
+     * Delivers one message through the configured provider (SMTP / SMS gateway / WhatsApp
+     * Cloud API). Falls back to a clearly-marked simulated send when no provider is set.
      */
-    protected String dispatch(String channel, String mobile, String email, String message) {
-        // No external gateway configured — record the send as delivered (simulated).
-        return "SENT";
+    protected MessagingGateway.Result dispatch(String channel, String target, String subject, String message) {
+        return gateway.send(channel, target, subject, message);
     }
 
     /** Substitutes {{name}}, {{first_name}}, {{spend}}, {{visits}}, {{tier_placeholder}} placeholders. */
@@ -345,6 +367,11 @@ public class CampaignService {
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("campaigns", all);
         resp.put("stats", Map.of("total", all.size(), "sent", sent, "draft", draft, "scheduled", scheduled));
+        Map<String, Object> modes = new LinkedHashMap<>();
+        modes.put("email", gateway.isLive("EMAIL") ? "LIVE" : "SIMULATED");
+        modes.put("sms", gateway.isLive("SMS") ? "LIVE" : "SIMULATED");
+        modes.put("whatsapp", gateway.isLive("WHATSAPP") ? "LIVE" : "SIMULATED");
+        resp.put("deliveryModes", modes);
         return resp;
     }
 
