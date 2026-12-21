@@ -1,0 +1,12 @@
+pluginManagement {
+    repositories {
+        // Allow an offline / air-gapped build to point at a local Maven mirror.
+        if (providers.gradleProperty("b9LocalRepo").isPresent()) {
+            maven { url = uri(providers.gradleProperty('b9LocalRepo').get()) }
+        }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'the-b9-lounge-backend'

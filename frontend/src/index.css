@@ -1,0 +1,94 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-b9-bg text-b9-ivory font-sans;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+  ::selection {
+    @apply bg-b9-gold/30 text-b9-ivory;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: #33383f;
+    border-radius: 8px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: #454b54;
+  }
+  input[type='number']::-webkit-outer-spin-button,
+  input[type='number']::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+}
+
+@layer components {
+  .b9-card {
+    @apply rounded-xl border border-b9-border bg-b9-surface shadow-card;
+  }
+  .b9-input {
+    @apply w-full rounded-lg border border-b9-border bg-b9-bg px-3 py-2 text-sm text-b9-ivory placeholder:text-b9-muted/60 outline-none transition focus:border-b9-gold focus:ring-2 focus:ring-b9-gold/20 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .b9-label {
+    @apply mb-1.5 block text-xs font-medium uppercase tracking-wider text-b9-muted;
+  }
+  .b9-eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-[0.18em] text-b9-gold;
+  }
+  .b9-table {
+    @apply w-full text-left text-sm;
+  }
+  .b9-table thead th {
+    @apply border-b border-b9-border px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-b9-muted;
+  }
+  .b9-table tbody td {
+    @apply border-b border-b9-border/60 px-3 py-2.5 align-middle text-sm;
+  }
+  .b9-table tbody tr:hover {
+    @apply bg-b9-surface2/50;
+  }
+  .skeleton {
+    @apply animate-pulse rounded-md bg-b9-surface2;
+  }
+}
+
+/* Print styles for KOT / bill receipts */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .b9-print-area,
+  .b9-print-area * {
+    visibility: visible;
+  }
+  .b9-print-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 80mm;
+    color: #000 !important;
+    background: #fff !important;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

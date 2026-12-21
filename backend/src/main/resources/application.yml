@@ -1,0 +1,132 @@
+# =====================================================================
+# THE B9 LOUNGE – Backend configuration (default profile)
+# All secrets come from environment variables; defaults are dev-only.
+# =====================================================================
+server:
+  port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
+  error:
+    include-message: never
+    include-stacktrace: never
+
+spring:
+  application:
+    name: the-b9-lounge-backend
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/theb9lounge?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Kolkata&characterEncoding=utf8}
+    username: ${DB_USERNAME:b9lounge}
+    password: ${DB_PASSWORD:b9lounge_secret}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 30000
+      pool-name: B9LoungePool
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        format_sql: false
+    show-sql: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    validate-on-migrate: true
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    default-property-inclusion: non_null
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 10MB
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_AUTH:false}
+      mail.smtp.starttls.enable: ${MAIL_STARTTLS:false}
+
+app:
+  name: THE B9 LOUNGE
+  version: 1.0.0
+  frontend-url: ${FRONTEND_URL:http://localhost:5173}
+  allowed-origins: ${ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4173,http://localhost:3000,http://127.0.0.1:5173,http://127.0.0.1:4173,https://*.e2b.app}
+  timezone: ${APP_TIMEZONE:Asia/Kolkata}
+  jwt:
+    # Base64-encoded 256-bit+ secret. MUST be overridden in production.
+    secret: ${JWT_SECRET:YjktbG91bmdlLWRldi1zZWNyZXQta2V5LTIwMjUtY2hhbmdlLW1lLWluLXByb2R1Y3Rpb24tMDAwMDAw}
+    access-token-minutes: ${JWT_ACCESS_MINUTES:30}
+    refresh-token-days: ${JWT_REFRESH_DAYS:7}
+    issuer: the-b9-lounge
+  qr:
+    # Base64-encoded HMAC secret used to sign QR table tokens.
+    signing-secret: ${QR_SIGNING_SECRET:YjktbG91bmdlLXFyLXNpZ25pbmctc2VjcmV0LWRldi1vbmx5LWNoYW5nZS1tZS0yMDI1fA==}
+    token-ttl-seconds: ${QR_TOKEN_TTL_SECONDS:1800}
+    session-ttl-minutes: ${QR_SESSION_TTL_MINUTES:120}
+    geofence-enabled: ${QR_GEOFENCE_ENABLED:true}
+    geofence-latitude: ${QR_LATITUDE:18.5362000}
+    geofence-longitude: ${QR_LONGITUDE:73.8939000}
+    geofence-radius-meters: ${QR_RADIUS_METERS:120}
+    wifi-verification-enabled: ${QR_WIFI_ENABLED:false}
+    trusted-ssids: ${QR_TRUSTED_SSIDS:B9-Lounge-Guest,B9-Lounge-Staff}
+    staff-pin-fallback-enabled: ${QR_PIN_FALLBACK:true}
+  payment:
+    # Payment gateway (e.g. Razorpay) – required for real UPI/card verification.
+    provider: ${PAYMENT_PROVIDER:MANUAL}
+    razorpay-key-id: ${RAZORPAY_KEY_ID:}
+    razorpay-key-secret: ${RAZORPAY_KEY_SECRET:}
+    razorpay-webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+    # When true (dev/demo), gateway webhooks can be simulated via a signed test endpoint.
+    allow-simulated-gateway: ${PAYMENT_ALLOW_SIMULATED:true}
+  security:
+    cors-allowed-methods: GET,POST,PUT,PATCH,DELETE,OPTIONS
+    cors-allowed-headers: Authorization,Content-Type,X-Requested-With,X-Device-Fingerprint
+    rate-limit:
+      enabled: ${RATE_LIMIT_ENABLED:true}
+      auth-requests-per-minute: ${RATE_LIMIT_AUTH:20}
+      qr-requests-per-minute: ${RATE_LIMIT_QR:30}
+      api-requests-per-minute: ${RATE_LIMIT_API:300}
+  seed:
+    # Demo data is created by Flyway V2. This flag controls whether the
+    # application re-applies anything missing on startup.
+    apply-demo: ${APPLY_DEMO:true}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operationsSorter: method
+    tagsSorter: alpha
+  packages-to-scan: com.b9lounge.controller
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+  prometheus:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  level:
+    root: INFO
+    com.b9lounge: ${LOG_LEVEL:INFO}
+    org.springframework.security: WARN
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n"

@@ -1,0 +1,15 @@
+package com.b9lounge.repository;
+
+import com.b9lounge.entity.StaffShift;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+import java.time.LocalDate;
+import java.util.List;
+
+@Repository
+public interface StaffShiftRepository extends JpaRepository<StaffShift, Long> {
+    List<StaffShift> findByShiftDate(LocalDate shiftDate);
+    List<StaffShift> findByShiftDateBetweenOrderByStartTimeAsc(LocalDate from, LocalDate to);
+    List<StaffShift> findByStatus(String status);
+}
