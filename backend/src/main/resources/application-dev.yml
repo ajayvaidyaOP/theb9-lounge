@@ -1,0 +1,24 @@
+# Development profile — local H2 database (MySQL compatibility mode) so the backend
+# boots with zero external dependencies for demos and evaluation.
+# For production use, set SPRING_PROFILES_ACTIVE=prod and configure MySQL 8+ (see application-prod.yml).
+spring:
+  datasource:
+    url: jdbc:h2:file:./data/b9lounge;MODE=MySQL;DATABASE_TO_LOWER=TRUE;NON_KEYWORDS=VALUE,KEY,YEAR;AUTO_SERVER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
+logging:
+  level:
+    com.b9lounge: DEBUG

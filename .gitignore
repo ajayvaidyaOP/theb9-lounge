@@ -1,0 +1,49 @@
+# ============================================================
+# THE B9 LOUNGE — root .gitignore
+# ============================================================
+
+# --- Java / Gradle (backend) ---
+backend/.gradle/
+backend/build/
+backend/out/
+backend/bin/
+backend/data/
+*.class
+*.jar
+!backend/gradle/wrapper/gradle-wrapper.jar
+*.log
+hs_err_pid*
+
+# --- Node / Vite (frontend) ---
+frontend/node_modules/
+frontend/dist/
+frontend/dist-types/
+frontend/.vite/
+frontend/tsconfig.tsbuildinfo
+frontend/*.tsbuildinfo
+
+# --- Environment & secrets ---
+.env
+.env.*
+!.env.example
+frontend/.env.local
+backend/src/main/resources/application-local.yml
+*.pem
+*.key
+
+# --- Uploads / runtime data ---
+uploads/
+data/
+logs/
+
+# --- Editors & OS ---
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+*.swp
+
+# --- Coverage / test output ---
+coverage/
+*.exec

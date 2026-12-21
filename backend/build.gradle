@@ -1,0 +1,102 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '3.3.4'
+    id 'io.spring.dependency-management' version '1.1.6'
+}
+
+group = 'com.b9lounge'
+version = '1.0.0'
+description = 'THE B9 LOUNGE - Premium Hospitality Management Platform (Backend)'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+repositories {
+    if (providers.gradleProperty("b9LocalRepo").isPresent()) {
+        maven { url = uri(providers.gradleProperty('b9LocalRepo').get()) }
+    }
+    mavenCentral()
+}
+
+ext {
+    jjwtVersion = '0.12.6'
+    springdocVersion = '2.6.0'
+    poiVersion = '5.3.0'
+}
+
+dependencies {
+    // --- Spring Boot core ---
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-websocket'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-mail'
+
+    // --- Database ---
+    runtimeOnly 'com.mysql:mysql-connector-j'
+    // H2 is used by the dev profile (file DB in MySQL mode) and by tests so the app
+    // boots with zero external dependencies. Production uses MySQL 8+.
+    runtimeOnly 'com.h2database:h2'
+    implementation 'org.flywaydb:flyway-core'
+    runtimeOnly 'org.flywaydb:flyway-mysql'
+
+    // --- JWT ---
+    implementation "io.jsonwebtoken:jjwt-api:${jjwtVersion}"
+    runtimeOnly "io.jsonwebtoken:jjwt-impl:${jjwtVersion}"
+    runtimeOnly "io.jsonwebtoken:jjwt-jackson:${jjwtVersion}"
+
+    // --- API documentation ---
+    implementation "org.springdoc:springdoc-openapi-starter-webmvc-ui:${springdocVersion}"
+
+    // --- Reporting exports (Excel / PDF-friendly data) ---
+    implementation "org.apache.poi:poi-ooxml:${poiVersion}"
+    // Declared explicitly: XSSFWorkbook (xlsx export) needs commons-io at runtime.
+    implementation "commons-io:commons-io:2.16.1"
+
+    // --- Tests ---
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.security:spring-security-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// ---------------------------------------------------------------------------
+// Compiler configuration
+// ---------------------------------------------------------------------------
+// In this sandbox there is no full JDK (javac); an ECJ-backed `javac-shim`
+// script may be supplied via -Pb9JavacExecutable=/path/to/javac (or via env).
+// On a normal machine with a JDK 21 this block is a no-op.
+def javacExecutable = providers.gradleProperty('b9JavacExecutable')
+        .orElse(providers.environmentVariable('B9_JAVAC_EXECUTABLE'))
+        .orNull
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    // Spring 6.1+ resolves @PathVariable/@RequestParam names from bytecode parameter names.
+    options.compilerArgs += ['-parameters']
+    if (javacExecutable) {
+        options.fork = true
+        options.forkOptions.executable = javacExecutable
+    }
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+        exceptionFormat = 'full'
+    }
+    // Tests run against an in-memory H2 database in MySQL compatibility mode.
+    systemProperty 'spring.profiles.active', 'test'
+}
+
+tasks.named('bootJar') {
+    archiveFileName = 'b9-lounge-backend.jar'
+}
+
+tasks.named('jar') {
+    enabled = false
+}
