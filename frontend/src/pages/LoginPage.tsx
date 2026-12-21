@@ -25,7 +25,10 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
 
   const login = useMutation({
-    mutationFn: () => apiPost<AuthResponse>('/auth/login', { username: username.trim(), password }),
+    // Credentials are passed explicitly (not read from state) so the demo quick-login
+    // buttons work even though setUsername/setPassword have not re-rendered yet.
+    mutationFn: (creds: { username: string; password: string }) =>
+      apiPost<AuthResponse>('/auth/login', { username: creds.username.trim(), password: creds.password }),
     onSuccess: (data) => {
       setSession(data);
       navigate('/', { replace: true });
@@ -40,14 +43,14 @@ export function LoginPage() {
       setError('Enter your username and password.');
       return;
     }
-    login.mutate();
+    login.mutate({ username, password });
   }
 
   function quickLogin(u: string, p: string) {
     setUsername(u);
     setPassword(p);
     setError(null);
-    login.mutate();
+    login.mutate({ username: u, password: p });
   }
 
   return (
