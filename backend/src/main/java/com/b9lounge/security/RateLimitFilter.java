@@ -68,7 +68,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
         String bucket = bucketFor(path);
         String ip = clientIp(request);
-        String key = bucket + ":" + ip;
+        // Behind a reverse proxy / preview gateway every browser can appear to come from
+        // one IP, so a plain IP bucket lets one noisy client lock everyone else out.
+        // Combine the IP with the device fingerprint (sent on every API call) or the
+        // bearer token prefix so each browser gets its own allowance.
+        String key = bucket + ":" + ip + ":" + clientIdentity(request);
         long now = System.currentTimeMillis();
         long windowMs = 60_000L;
         Window w = windows.compute(key, (k, existing) -> {
@@ -93,6 +97,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     private int resolveLimit(String path) {
+        // Session-bootstrap read: every page load hits this, so it must not consume the
+        // small credential-guessing allowance.
+        if (path.equals("/api/v1/auth/me")) {
+            return apiLimit;
+        }
         if (path.startsWith("/api/v1/auth/")) {
             return authLimit;
         }
@@ -106,9 +115,22 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     private String bucketFor(String path) {
+        if (path.equals("/api/v1/auth/me")) return "api";
         if (path.startsWith("/api/v1/auth/")) return "auth";
         if (path.startsWith("/api/v1/qr/")) return "qr";
         return "api";
+    }
+
+    private String clientIdentity(HttpServletRequest request) {
+        String fingerprint = request.getHeader("X-Device-Fingerprint");
+        if (fingerprint != null && !fingerprint.isBlank()) {
+            return fingerprint.length() > 64 ? fingerprint.substring(0, 64) : fingerprint;
+        }
+        String auth = request.getHeader("Authorization");
+        if (auth != null && auth.startsWith("Bearer ") && auth.length() > 24) {
+            return auth.substring(auth.length() - 16);
+        }
+        return "anon";
     }
 
     private String clientIp(HttpServletRequest request) {

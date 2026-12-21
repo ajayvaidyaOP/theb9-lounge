@@ -53,9 +53,13 @@ export function StaffPage() {
   const canManageRoles = hasPermission('ROLE_MANAGE');
   const canManageShifts = hasPermission('SHIFT_MANAGE');
 
+  const canViewRoles = canManageRoles || canManageUsers;
   const { data: roles = [] } = useQuery<RoleRecord[]>({
     queryKey: ['roles'],
     queryFn: () => apiGet<RoleRecord[]>('/roles').catch(() => [] as RoleRecord[]),
+    // /roles is restricted to ROLE_MANAGE or USER_MANAGE — skip it for other roles
+    // so the screen does not fire a request that comes back 403.
+    enabled: canViewRoles,
   });
   const { data: rawUsers = [], isLoading: usersLoading } = useQuery<UserSummary[]>({
     queryKey: ['users'],

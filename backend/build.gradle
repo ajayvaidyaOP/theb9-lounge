@@ -54,6 +54,8 @@ dependencies {
 
     // --- Reporting exports (Excel / PDF-friendly data) ---
     implementation "org.apache.poi:poi-ooxml:${poiVersion}"
+    // Declared explicitly: XSSFWorkbook (xlsx export) needs commons-io at runtime.
+    implementation "commons-io:commons-io:2.16.1"
 
     // --- Tests ---
     testImplementation 'org.springframework.boot:spring-boot-starter-test'

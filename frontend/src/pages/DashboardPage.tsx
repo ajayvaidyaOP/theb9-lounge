@@ -34,7 +34,7 @@ function rangeDates(id: RangeId): { from: string; to: string } {
 
 export function DashboardPage() {
   const [range, setRange] = useState<RangeId>('today');
-  const { user, hasPermission } = useAuthStore();
+  const { user, hasPermission, hasAny } = useAuthStore();
   const range_ = useMemo(() => rangeDates(range), [range]);
 
   const { data, isLoading, isError, refetch } = useQuery<DashboardData>({
@@ -284,21 +284,25 @@ export function DashboardPage() {
           <Card title="Quick Actions">
             <div className="grid grid-cols-2 gap-2 p-4">
               {[
-                { to: '/tables', label: 'Floor Plan' },
-                { to: '/orders', label: 'Orders' },
-                { to: '/reservations', label: 'New Booking' },
-                { to: '/billing', label: 'Billing' },
-                { to: '/qr-codes', label: 'QR Codes' },
-                { to: '/reports', label: 'Reports' },
-              ].map((q) => (
-                <Link
-                  key={q.to + q.label}
-                  to={q.to}
-                  className="rounded-lg border border-b9-border bg-b9-surface2/50 px-3 py-2 text-center text-xs font-medium text-b9-ivory transition hover:border-b9-gold/50 hover:text-b9-gold"
-                >
-                  {q.label}
-                </Link>
-              ))}
+                { to: '/tables', label: 'Floor Plan', perms: ['FLOOR_VIEW'] },
+                { to: '/orders', label: 'Orders', perms: ['ORDER_VIEW', 'ORDER_CREATE'] },
+                { to: '/reservations', label: 'New Booking', perms: ['RESERVATION_VIEW'] },
+                { to: '/billing', label: 'Billing', perms: ['BILLING_MANAGE', 'PAYMENT_MANAGE'] },
+                { to: '/qr-codes', label: 'QR Codes', perms: ['QR_MANAGE'] },
+                { to: '/reports', label: 'Reports', perms: ['REPORT_VIEW', 'ANALYTICS_VIEW'] },
+              ]
+                // Only show shortcuts the signed-in role can actually open — otherwise the
+                // button leads straight to the "You don't have permission" screen.
+                .filter((q) => hasAny(...q.perms))
+                .map((q) => (
+                  <Link
+                    key={q.to + q.label}
+                    to={q.to}
+                    className="rounded-lg border border-b9-border bg-b9-surface2/50 px-3 py-2 text-center text-xs font-medium text-b9-ivory transition hover:border-b9-gold/50 hover:text-b9-gold"
+                  >
+                    {q.label}
+                  </Link>
+                ))}
             </div>
           </Card>
         </div>

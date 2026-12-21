@@ -35,8 +35,9 @@ public class AuthService {
     private final JwtService jwtService;
     private final PasswordEncoder passwordEncoder;
     private final boolean exposeDevTokens;
+    private final LoginAttemptRecorder attemptRecorder;
 
-    private static final int MAX_FAILED_ATTEMPTS = 5;
+    static final int MAX_FAILED_ATTEMPTS = 5;
 
     public AuthService(UserRepository userRepository,
                        RefreshTokenRepository refreshTokenRepository,
@@ -45,7 +46,8 @@ public class AuthService {
                        UserActivityLogRepository userActivityLogRepository,
                        JwtService jwtService,
                        PasswordEncoder passwordEncoder,
-                       @Value("${app.seed.apply-demo:true}") boolean exposeDevTokens) {
+                       @Value("${app.seed.apply-demo:true}") boolean exposeDevTokens,
+                       LoginAttemptRecorder attemptRecorder) {
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.passwordResetTokenRepository = passwordResetTokenRepository;
@@ -54,6 +56,7 @@ public class AuthService {
         this.jwtService = jwtService;
         this.passwordEncoder = passwordEncoder;
         this.exposeDevTokens = exposeDevTokens;
+        this.attemptRecorder = attemptRecorder;
     }
 
     @Transactional
@@ -62,25 +65,22 @@ public class AuthService {
                 .orElseGet(() -> userRepository.findByEmailIgnoreCase(request.username().trim()).orElse(null));
 
         if (user == null) {
-            recordLogin(null, request.username(), false, "User not found", ip, userAgent);
+            attemptRecorder.recordLoginHistory(null, request.username(), false, "User not found", ip, userAgent);
             throw ApiException.unauthorized("INVALID_CREDENTIALS", "Invalid username or password");
         }
         if (!Boolean.TRUE.equals(user.getIsActive())) {
-            recordLogin(user, user.getUsername(), false, "Account inactive", ip, userAgent);
+            attemptRecorder.recordLoginHistory(user.getId(), user.getUsername(), false, "Account inactive", ip, userAgent);
             throw ApiException.forbidden("ACCOUNT_DISABLED", "Your account is deactivated. Contact an administrator.");
         }
         if (Boolean.TRUE.equals(user.getIsAccountLocked())) {
-            recordLogin(user, user.getUsername(), false, "Account locked", ip, userAgent);
+            attemptRecorder.recordLoginHistory(user.getId(), user.getUsername(), false, "Account locked", ip, userAgent);
             throw ApiException.forbidden("ACCOUNT_LOCKED", "Your account is locked. Contact an administrator.");
         }
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            int attempts = (user.getFailedLoginAttempts() == null ? 0 : user.getFailedLoginAttempts()) + 1;
-            user.setFailedLoginAttempts(attempts);
-            if (attempts >= MAX_FAILED_ATTEMPTS) {
-                user.setIsAccountLocked(true);
-            }
-            userRepository.save(user);
-            recordLogin(user, user.getUsername(), false, "Bad password", ip, userAgent);
+            // Written in a separate transaction: this method is @Transactional and the
+            // exception below would otherwise roll the attempt counter back to zero.
+            int attempts = attemptRecorder.recordFailedAttempt(user.getId(), false);
+            attemptRecorder.recordLoginHistory(user.getId(), user.getUsername(), false, "Bad password", ip, userAgent);
             if (attempts >= MAX_FAILED_ATTEMPTS) {
                 throw ApiException.forbidden("ACCOUNT_LOCKED",
                         "Too many failed attempts. Your account has been locked. Contact an administrator.");

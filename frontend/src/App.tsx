@@ -52,7 +52,12 @@ function RequireAuth({ children, permission }: { children: ReactNode; permission
 }
 
 export default function App() {
+  // A session is only usable when we have BOTH the token and the signed-in user.
+  // RequireAuth checks both; if /login redirected on the token alone, a persisted
+  // state with a token but no user would bounce between / and /login forever.
   const accessToken = useAuthStore((s) => s.accessToken);
+  const user = useAuthStore((s) => s.user);
+  const signedIn = !!accessToken && !!user;
 
   return (
     <Suspense fallback={<PageLoader />}>
@@ -61,10 +66,12 @@ export default function App() {
         <Route path="/order" element={<OrderScanPage />} />
         <Route path="/order/scan" element={<OrderScanPage />} />
 
-        <Route path="/login" element={accessToken ? <Navigate to="/" replace /> : <LoginPage />} />
+        <Route path="/login" element={signedIn ? <Navigate to="/" replace /> : <LoginPage />} />
 
         {/* Authenticated staff workspace */}
         <Route path="/" element={<RequireAuth permission="DASHBOARD_VIEW"><DashboardPage /></RequireAuth>} />
+        {/* Friendly alias: the dashboard lives at "/", but people bookmark /dashboard. */}
+        <Route path="/dashboard" element={<Navigate to="/" replace />} />
         <Route path="/tables" element={<RequireAuth permission="FLOOR_VIEW"><TablesPage /></RequireAuth>} />
         <Route path="/orders" element={<RequireAuth permission={['ORDER_VIEW', 'ORDER_CREATE']}><OrdersPage /></RequireAuth>} />
         <Route path="/kitchen" element={<RequireAuth permission={['KITCHEN_VIEW', 'KITCHEN_MANAGE']}><KitchenPage /></RequireAuth>} />

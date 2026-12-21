@@ -77,8 +77,10 @@ api.interceptors.response.use(
         (original.headers as Record<string, string>).Authorization = `Bearer ${newToken}`;
         return api(original);
       }
+      // Refresh failed (or there was no refresh token): drop the dead session so the
+      // app falls back to the login screen instead of hammering 401s forever.
       const store = useAuthStore.getState();
-      if (store.refreshToken) {
+      if (store.accessToken || store.refreshToken || store.user) {
         store.clearSession();
       }
     }

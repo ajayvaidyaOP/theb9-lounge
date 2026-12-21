@@ -34,6 +34,9 @@ export function InventoryPage() {
   const canManageItems = hasPermission('INVENTORY_MANAGE');
   const canPurchase = hasPermission('PURCHASE_MANAGE');
   const canManageSuppliers = hasPermission('SUPPLIER_MANAGE');
+  // The suppliers / purchase-order endpoints require SUPPLIER_VIEW or PURCHASE_MANAGE;
+  // showing the tabs to other roles made them open on a 403 error.
+  const canViewSuppliers = hasPermission('SUPPLIER_VIEW') || canPurchase;
 
   const { data: itemsResp, isLoading } = useQuery<{
     content: InventoryItem[];
@@ -63,7 +66,7 @@ export function InventoryPage() {
   const { data: suppliers = [] } = useQuery<Supplier[]>({
     queryKey: ['suppliers'],
     queryFn: () => apiGet('/suppliers'),
-    enabled: tab === 'suppliers' || tab === 'purchase-orders' || showPoForm,
+    enabled: canViewSuppliers && (tab === 'suppliers' || tab === 'purchase-orders' || showPoForm),
   });
 
   const { data: pos = [] } = useQuery<PurchaseOrder[]>({
@@ -74,7 +77,7 @@ export function InventoryPage() {
       const page = r as { content?: PurchaseOrder[] };
       return page.content ?? [];
     }),
-    enabled: tab === 'purchase-orders',
+    enabled: canViewSuppliers && tab === 'purchase-orders',
   });
 
   const items = itemsResp?.content ?? [];
@@ -134,12 +137,18 @@ export function InventoryPage() {
       )}
 
       <Tabs
-        tabs={[
-          { id: 'items', label: 'Stock Items' },
-          { id: 'movements', label: 'Movements' },
-          { id: 'suppliers', label: 'Suppliers' },
-          { id: 'purchase-orders', label: 'Purchase Orders' },
-        ]}
+        tabs={
+          [
+            { id: 'items', label: 'Stock Items' },
+            { id: 'movements', label: 'Movements' },
+            ...(canViewSuppliers
+              ? [
+                  { id: 'suppliers', label: 'Suppliers' },
+                  { id: 'purchase-orders', label: 'Purchase Orders' },
+                ]
+              : []),
+          ] as { id: Tab; label: string }[]
+        }
         value={tab}
         onChange={setTab}
       />
