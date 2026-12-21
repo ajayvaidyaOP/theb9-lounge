@@ -14,6 +14,8 @@ const BillingPage = lazy(() => import('@/pages/BillingPage').then((m) => ({ defa
 const MenuPage = lazy(() => import('@/pages/MenuPage').then((m) => ({ default: m.MenuPage })));
 const ReservationsPage = lazy(() => import('@/pages/ReservationsPage').then((m) => ({ default: m.ReservationsPage })));
 const CustomersPage = lazy(() => import('@/pages/CustomersPage').then((m) => ({ default: m.CustomersPage })));
+const CampaignsPage = lazy(() => import('@/pages/CampaignsPage').then((m) => ({ default: m.CampaignsPage })));
+const CrmAnalyticsPage = lazy(() => import('@/pages/CrmAnalyticsPage').then((m) => ({ default: m.CrmAnalyticsPage })));
 const FeedbackPage = lazy(() => import('@/pages/FeedbackPage').then((m) => ({ default: m.FeedbackPage })));
 const InventoryPage = lazy(() => import('@/pages/InventoryPage').then((m) => ({ default: m.InventoryPage })));
 const StaffPage = lazy(() => import('@/pages/StaffPage').then((m) => ({ default: m.StaffPage })));
@@ -80,6 +82,8 @@ export default function App() {
         <Route path="/menu" element={<RequireAuth permission="MENU_VIEW"><MenuPage /></RequireAuth>} />
         <Route path="/reservations" element={<RequireAuth permission="RESERVATION_VIEW"><ReservationsPage /></RequireAuth>} />
         <Route path="/customers" element={<RequireAuth permission="CUSTOMER_VIEW"><CustomersPage /></RequireAuth>} />
+        <Route path="/campaigns" element={<RequireAuth permission="CUSTOMER_VIEW"><CampaignsPage /></RequireAuth>} />
+        <Route path="/crm-analytics" element={<RequireAuth permission="CUSTOMER_VIEW"><CrmAnalyticsPage /></RequireAuth>} />
         <Route path="/feedback" element={<RequireAuth permission="FEEDBACK_VIEW"><FeedbackPage /></RequireAuth>} />
         <Route path="/inventory" element={<RequireAuth permission={['INVENTORY_VIEW', 'INVENTORY_MANAGE', 'PURCHASE_MANAGE']}><InventoryPage /></RequireAuth>} />
         <Route path="/staff" element={<RequireAuth permission={['USER_VIEW', 'STAFF_VIEW', 'SHIFT_MANAGE']}><StaffPage /></RequireAuth>} />

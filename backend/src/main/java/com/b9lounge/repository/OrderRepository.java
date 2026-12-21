@@ -29,6 +29,8 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
     long countByPlacedAtBetweenAndStatus(LocalDateTime from, LocalDateTime to, String status);
     List<Order> findByTableIdAndStatus(Long tableId, String status);
     List<Order> findByStatusAndPlacedAtBefore(String status, LocalDateTime before);
+    List<Order> findByCustomerIdOrderByPlacedAtDesc(Long customerId);
+    List<Order> findTop20ByCustomerIdOrderByPlacedAtDesc(Long customerId);
     long countByTableSessionIdAndStatusNot(Long sessionId, String status);
 
     @Query("select coalesce(sum(o.totalAmount), 0) from Order o where o.placedAt between :from and :to and o.status <> 'CANCELLED' and o.paymentStatus = 'PAID'")

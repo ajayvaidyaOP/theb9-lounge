@@ -5,7 +5,11 @@ import com.b9lounge.common.PageResponse;
 import com.b9lounge.common.exception.ApiException;
 import com.b9lounge.entity.*;
 import com.b9lounge.repository.*;
+import com.b9lounge.security.AuthUser;
 import com.b9lounge.security.CurrentUser;
+import com.b9lounge.service.AutomationService;
+import com.b9lounge.service.CampaignService;
+import com.b9lounge.service.CrmService;
 import com.b9lounge.service.NotificationService;
 import com.b9lounge.service.SequenceService;
 import com.b9lounge.service.SettingsService;
@@ -19,6 +23,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -28,6 +33,7 @@ public class CrmController {
 
     private final CustomerRepository customerRepository;
     private final CustomerVisitRepository visitRepository;
+    private final CustomerNoteRepository noteRepository;
     private final LoyaltyAccountRepository loyaltyAccountRepository;
     private final LoyaltyTransactionRepository loyaltyTransactionRepository;
     private final CustomerFeedbackRepository feedbackRepository;
@@ -35,13 +41,19 @@ public class CrmController {
     private final SequenceService sequenceService;
     private final SettingsService settings;
     private final NotificationService notificationService;
+    private final CrmService crmService;
+    private final CampaignService campaignService;
+    private final AutomationService automationService;
 
     public CrmController(CustomerRepository customerRepository, CustomerVisitRepository visitRepository,
+                         CustomerNoteRepository noteRepository,
                          LoyaltyAccountRepository loyaltyAccountRepository, LoyaltyTransactionRepository loyaltyTransactionRepository,
                          CustomerFeedbackRepository feedbackRepository, OrderRepository orderRepository,
-                         SequenceService sequenceService, SettingsService settings, NotificationService notificationService) {
+                         SequenceService sequenceService, SettingsService settings, NotificationService notificationService,
+                         CrmService crmService, CampaignService campaignService, AutomationService automationService) {
         this.customerRepository = customerRepository;
         this.visitRepository = visitRepository;
+        this.noteRepository = noteRepository;
         this.loyaltyAccountRepository = loyaltyAccountRepository;
         this.loyaltyTransactionRepository = loyaltyTransactionRepository;
         this.feedbackRepository = feedbackRepository;
@@ -49,6 +61,9 @@ public class CrmController {
         this.sequenceService = sequenceService;
         this.settings = settings;
         this.notificationService = notificationService;
+        this.crmService = crmService;
+        this.campaignService = campaignService;
+        this.automationService = automationService;
     }
 
     // =====================================================================
@@ -84,11 +99,14 @@ public class CrmController {
         resp.put("customer", c);
         resp.put("loyalty", loyaltyAccountRepository.findByCustomerId(id).orElse(null));
         resp.put("visits", visitRepository.findByCustomerIdOrderByVisitDateDesc(id));
-        List<Order> orders = orderRepository.findAll().stream().filter(o -> id.equals(o.getCustomerId()))
-                .sorted(Comparator.comparing((Order o) -> o.getPlacedAt() == null ? LocalDateTime.MIN : o.getPlacedAt()).reversed()).limit(20).toList();
-        resp.put("recentOrders", orders.stream().map(o -> Map.of(
+        resp.put("notes", noteRepository.findByCustomerIdOrderByCreatedAtDesc(id));
+        resp.put("loyaltyTransactions", loyaltyAccountRepository.findByCustomerId(id)
+                .map(a -> loyaltyTransactionRepository.findByLoyaltyAccountIdOrderByCreatedAtDesc(a.getId()))
+                .orElse(List.of()));
+        resp.put("recentOrders", orderRepository.findTop20ByCustomerIdOrderByPlacedAtDesc(id).stream().map(o -> Map.of(
                 "id", o.getId(), "orderNumber", o.getOrderNumber(), "status", o.getStatus(),
                 "totalAmount", o.getTotalAmount(), "placedAt", o.getPlacedAt() != null ? o.getPlacedAt().toString() : "")).toList());
+        resp.put("timeline", crmService.timeline(id));
         return ApiResponse.ok(resp);
     }
 
@@ -148,8 +166,8 @@ public class CrmController {
         if (b.mobile() != null && !b.mobile().isBlank()) c.setMobile(b.mobile().trim());
         if (b.email() != null) c.setEmail(b.email());
         if (b.gender() != null) c.setGender(b.gender());
-        if (b.dateOfBirth() != null && !b.dateOfBirth().isBlank()) c.setDateOfBirth(java.time.LocalDate.parse(b.dateOfBirth()));
-        if (b.anniversaryDate() != null && !b.anniversaryDate().isBlank()) c.setAnniversaryDate(java.time.LocalDate.parse(b.anniversaryDate()));
+        if (b.dateOfBirth() != null && !b.dateOfBirth().isBlank()) c.setDateOfBirth(LocalDate.parse(b.dateOfBirth()));
+        if (b.anniversaryDate() != null && !b.anniversaryDate().isBlank()) c.setAnniversaryDate(LocalDate.parse(b.anniversaryDate()));
         if (b.marketingConsent() != null) c.setMarketingConsent(b.marketingConsent());
         if (b.consentWhatsapp() != null) c.setConsentWhatsapp(b.consentWhatsapp());
         if (b.consentEmail() != null) c.setConsentEmail(b.consentEmail());
@@ -169,6 +187,68 @@ public class CrmController {
         if (body.consentEmail() != null) c.setConsentEmail(body.consentEmail());
         if (body.consentSms() != null) c.setConsentSms(body.consentSms());
         return ApiResponse.ok("Consent preferences updated", customerRepository.save(c));
+    }
+
+    // =====================================================================
+    // CRM: TIMELINE, NOTES, ANALYTICS, MERGE
+    // =====================================================================
+    @GetMapping("/crm/customers/{id}/timeline")
+    @PreAuthorize("hasAuthority('PERM_CUSTOMER_VIEW')")
+    public ApiResponse<List<Map<String, Object>>> customerTimeline(@PathVariable Long id) {
+        return ApiResponse.ok(crmService.timeline(id));
+    }
+
+    @GetMapping("/crm/customers/{id}/notes")
+    @PreAuthorize("hasAuthority('PERM_CUSTOMER_VIEW')")
+    public ApiResponse<List<CustomerNote>> customerNotes(@PathVariable Long id) {
+        return ApiResponse.ok(noteRepository.findByCustomerIdOrderByCreatedAtDesc(id));
+    }
+
+    public record NoteBody(@Size(max = 30) String noteType, @NotBlank @Size(max = 2000) String content) {
+    }
+
+    @PostMapping("/crm/customers/{id}/notes")
+    @PreAuthorize("hasAuthority('PERM_CUSTOMER_MANAGE')")
+    public ApiResponse<CustomerNote> addNote(@PathVariable Long id, @Valid @RequestBody NoteBody body) {
+        return ApiResponse.ok("Note added", crmService.addNote(id, body.noteType(), body.content(), CurrentUser.get()));
+    }
+
+    @DeleteMapping("/crm/notes/{noteId}")
+    @PreAuthorize("hasAuthority('PERM_CUSTOMER_MANAGE')")
+    public ApiResponse<Void> deleteNote(@PathVariable Long noteId) {
+        CustomerNote note = noteRepository.findById(noteId)
+                .orElseThrow(() -> ApiException.notFound("NOTE_NOT_FOUND", "Note not found"));
+        noteRepository.delete(note);
+        return ApiResponse.ok("Note deleted", null);
+    }
+
+    @GetMapping("/crm/analytics")
+    @PreAuthorize("hasAuthority('PERM_CUSTOMER_VIEW')")
+    public ApiResponse<Map<String, Object>> analytics() {
+        return ApiResponse.ok(crmService.analytics());
+    }
+
+    @PostMapping("/crm/recalculate-segments")
+    @PreAuthorize("hasAuthority('PERM_CUSTOMER_MANAGE')")
+    public ApiResponse<Map<String, Object>> recalculateSegments() {
+        int changed = crmService.recalcAllSegments();
+        return ApiResponse.ok("Segments recalculated", Map.of("changed", changed));
+    }
+
+    @GetMapping("/crm/duplicates")
+    @PreAuthorize("hasAuthority('PERM_CUSTOMER_VIEW')")
+    public ApiResponse<List<Map<String, Object>>> duplicates() {
+        return ApiResponse.ok(crmService.duplicateCandidates());
+    }
+
+    public record MergeBody(@NotNull Long primaryId, @NotNull Long secondaryId) {
+    }
+
+    @PostMapping("/crm/merge")
+    @PreAuthorize("hasAuthority('PERM_CRM_DATA_MANAGE') or hasAuthority('PERM_CUSTOMER_MANAGE')")
+    public ApiResponse<Map<String, Object>> merge(@Valid @RequestBody MergeBody body) {
+        Customer primary = crmService.merge(body.primaryId(), body.secondaryId(), CurrentUser.get());
+        return ApiResponse.ok("Customers merged", Map.of("primaryId", primary.getId(), "customerCode", primary.getCustomerCode()));
     }
 
     // =====================================================================
@@ -215,24 +295,37 @@ public class CrmController {
         }
         LoyaltyAccount account = loyaltyAccountRepository.findByCustomerId(customerId)
                 .orElseThrow(() -> ApiException.notFound("LOYALTY_ACCOUNT_NOT_FOUND", "Loyalty account not found"));
-        if (body.points() < settings.minRedeemPoints()) {
-            throw ApiException.badRequest("MIN_POINTS", "Minimum redeemable points is " + settings.minRedeemPoints() + ".");
+        applyLoyaltyPoints(account, body.points(), body.reason(), customerId);
+        return ApiResponse.ok("Points redeemed", account);
+    }
+
+    /** Shared by redeem and bonus-award paths. */
+    private LoyaltyAccount applyLoyaltyPoints(LoyaltyAccount account, int points, String reason, Long customerId) {
+        boolean redeem = points > 0;
+        if (redeem) {
+            if (points < settings.minRedeemPoints()) {
+                throw ApiException.badRequest("MIN_POINTS", "Minimum redeemable points is " + settings.minRedeemPoints() + ".");
+            }
+            if (points > (account.getPointsBalance() == null ? 0 : account.getPointsBalance())) {
+                throw ApiException.badRequest("INSUFFICIENT_POINTS", "Customer does not have enough loyalty points.");
+            }
+            account.setPointsBalance(account.getPointsBalance() - points);
+        } else {
+            account.setPointsBalance((account.getPointsBalance() == null ? 0 : account.getPointsBalance()) + Math.abs(points));
+            account.setLifetimePoints((account.getLifetimePoints() == null ? 0 : account.getLifetimePoints()) + Math.abs(points));
         }
-        if (body.points() > (account.getPointsBalance() == null ? 0 : account.getPointsBalance())) {
-            throw ApiException.badRequest("INSUFFICIENT_POINTS", "Customer does not have enough loyalty points.");
-        }
-        account.setPointsBalance(account.getPointsBalance() - body.points());
         loyaltyAccountRepository.save(account);
         LoyaltyTransaction tx = new LoyaltyTransaction();
         tx.setLoyaltyAccountId(account.getId());
-        tx.setTransactionType("REDEEM");
-        tx.setPoints(body.points());
+        tx.setTransactionType(redeem ? "REDEEM" : "BONUS");
+        tx.setPoints(Math.abs(points));
         tx.setBalanceAfter(account.getPointsBalance());
-        tx.setReferenceType("MANUAL");
-        tx.setDescription(body.reason());
-        tx.setCreatedBy(CurrentUser.id());
+        tx.setReferenceType(redeem ? "MANUAL" : "MANUAL_BONUS");
+        tx.setDescription(reason);
+        tx.setCreatedBy(CurrentUser.getOrNull() != null ? CurrentUser.id() : null);
+        tx.setCreatedAt(LocalDateTime.now());
         loyaltyTransactionRepository.save(tx);
-        return ApiResponse.ok("Points redeemed", account);
+        return account;
     }
 
     // =====================================================================
@@ -315,5 +408,143 @@ public class CrmController {
         fb.setIsComplaint(Boolean.TRUE.equals(b.isComplaint()));
         fb.setStatus("OPEN");
         return fb;
+    }
+
+    // =====================================================================
+    // CAMPAIGNS
+    // =====================================================================
+    @GetMapping("/crm/campaigns")
+    @PreAuthorize("hasAuthority('PERM_CUSTOMER_VIEW')")
+    public ApiResponse<Map<String, Object>> listCampaigns() {
+        return ApiResponse.ok(campaignService.overview());
+    }
+
+    @GetMapping("/crm/campaigns/audience")
+    @PreAuthorize("hasAuthority('PERM_CUSTOMER_VIEW')")
+    public ApiResponse<Map<String, Object>> previewAudience(@RequestParam(required = false) String segment,
+                                                            @RequestParam(required = false) BigDecimal minSpend,
+                                                            @RequestParam(required = false) Integer minVisits,
+                                                            @RequestParam(required = false) Integer dormantDays,
+                                                            @RequestParam(required = false) Boolean vipOnly,
+                                                            @RequestParam(defaultValue = "WHATSAPP") String channel) {
+        List<Customer> audience = campaignService.audience(
+                new CampaignService.AudienceFilter(segment, minSpend, minVisits, dormantDays, vipOnly, channel));
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("count", audience.size());
+        resp.put("sample", audience.stream().limit(25).map(C -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", C.getId());
+            m.put("fullName", C.getFullName());
+            m.put("mobile", C.getMobile());
+            m.put("email", C.getEmail());
+            m.put("segment", C.getSegment());
+            return m;
+        }).toList());
+        return ApiResponse.ok(resp);
+    }
+
+    @GetMapping("/crm/campaigns/{id}")
+    @PreAuthorize("hasAuthority('PERM_CUSTOMER_VIEW')")
+    public ApiResponse<Map<String, Object>> campaignDetail(@PathVariable Long id) {
+        return ApiResponse.ok(campaignService.detail(id));
+    }
+
+    @PostMapping("/crm/campaigns")
+    @PreAuthorize("hasAuthority('PERM_CRM_CAMPAIGN_MANAGE')")
+    public ApiResponse<Campaign> createCampaign(@RequestBody CampaignService.CampaignBody body) {
+        Campaign c = campaignService.create(body, CurrentUser.get());
+        return ApiResponse.ok("Campaign created", c);
+    }
+
+    @PutMapping("/crm/campaigns/{id}")
+    @PreAuthorize("hasAuthority('PERM_CRM_CAMPAIGN_MANAGE')")
+    public ApiResponse<Campaign> updateCampaign(@PathVariable Long id, @RequestBody CampaignService.CampaignBody body) {
+        return ApiResponse.ok("Campaign updated", campaignService.update(id, body, CurrentUser.get()));
+    }
+
+    @PostMapping("/crm/campaigns/{id}/send")
+    @PreAuthorize("hasAuthority('PERM_CRM_CAMPAIGN_MANAGE')")
+    public ApiResponse<Map<String, Object>> sendCampaign(@PathVariable Long id) {
+        return ApiResponse.ok("Campaign sent", campaignService.send(id, CurrentUser.get()));
+    }
+
+    @PostMapping("/crm/campaigns/{id}/schedule")
+    @PreAuthorize("hasAuthority('PERM_CRM_CAMPAIGN_MANAGE')")
+    public ApiResponse<Campaign> scheduleCampaign(@PathVariable Long id, @RequestParam String scheduledAt) {
+        return ApiResponse.ok("Campaign scheduled", campaignService.schedule(id, scheduledAt));
+    }
+
+    @PostMapping("/crm/campaigns/{id}/cancel")
+    @PreAuthorize("hasAuthority('PERM_CRM_CAMPAIGN_MANAGE')")
+    public ApiResponse<Campaign> cancelCampaign(@PathVariable Long id) {
+        return ApiResponse.ok("Campaign cancelled", campaignService.cancel(id));
+    }
+
+    @DeleteMapping("/crm/campaigns/{id}")
+    @PreAuthorize("hasAuthority('PERM_CRM_CAMPAIGN_MANAGE')")
+    public ApiResponse<Void> deleteCampaign(@PathVariable Long id) {
+        campaignService.delete(id);
+        return ApiResponse.ok("Campaign deleted", null);
+    }
+
+    // =====================================================================
+    // AUTOMATIONS
+    // =====================================================================
+    @GetMapping("/crm/automations")
+    @PreAuthorize("hasAuthority('PERM_CUSTOMER_VIEW')")
+    public ApiResponse<List<CrmAutomation>> listAutomations() {
+        return ApiResponse.ok(automationService.all());
+    }
+
+    @PostMapping("/crm/automations")
+    @PreAuthorize("hasAuthority('PERM_CRM_AUTOMATION_MANAGE')")
+    public ApiResponse<CrmAutomation> createAutomation(@RequestBody AutomationService.AutomationBody body) {
+        return ApiResponse.ok("Automation created", automationService.create(body, CurrentUser.get()));
+    }
+
+    @PutMapping("/crm/automations/{id}")
+    @PreAuthorize("hasAuthority('PERM_CRM_AUTOMATION_MANAGE')")
+    public ApiResponse<CrmAutomation> updateAutomation(@PathVariable Long id, @RequestBody AutomationService.AutomationBody body) {
+        return ApiResponse.ok("Automation updated", automationService.update(id, body, CurrentUser.get()));
+    }
+
+    @PostMapping("/crm/automations/{id}/status")
+    @PreAuthorize("hasAuthority('PERM_CRM_AUTOMATION_MANAGE')")
+    public ApiResponse<CrmAutomation> toggleAutomation(@PathVariable Long id, @RequestParam String status) {
+        return ApiResponse.ok("Automation updated", automationService.setStatus(id, status));
+    }
+
+    @DeleteMapping("/crm/automations/{id}")
+    @PreAuthorize("hasAuthority('PERM_CRM_AUTOMATION_MANAGE')")
+    public ApiResponse<Void> deleteAutomation(@PathVariable Long id) {
+        automationService.delete(id);
+        return ApiResponse.ok("Automation deleted", null);
+    }
+
+    @PostMapping("/crm/automations/{id}/run")
+    @PreAuthorize("hasAuthority('PERM_CRM_AUTOMATION_MANAGE')")
+    public ApiResponse<Map<String, Object>> runAutomation(@PathVariable Long id) {
+        CrmAutomation automation = automationService.all().stream()
+                .filter(a -> a.getId().equals(id)).findFirst()
+                .orElseThrow(() -> ApiException.notFound("AUTOMATION_NOT_FOUND", "Automation not found"));
+        return ApiResponse.ok("Automation executed", automationService.runOne(automation));
+    }
+
+    @PostMapping("/crm/automations/run-all")
+    @PreAuthorize("hasAuthority('PERM_CRM_AUTOMATION_MANAGE')")
+    public ApiResponse<Map<String, Object>> runAllAutomations() {
+        return ApiResponse.ok("Automations executed", automationService.runAll());
+    }
+
+    @GetMapping("/crm/automations/{id}/runs")
+    @PreAuthorize("hasAuthority('PERM_CUSTOMER_VIEW')")
+    public ApiResponse<List<CrmAutomationRun>> automationRuns(@PathVariable Long id) {
+        return ApiResponse.ok(automationService.runs(id));
+    }
+
+    @GetMapping("/crm/automation-runs")
+    @PreAuthorize("hasAuthority('PERM_CUSTOMER_VIEW')")
+    public ApiResponse<List<CrmAutomationRun>> allAutomationRuns() {
+        return ApiResponse.ok(automationService.runs(null));
     }
 }

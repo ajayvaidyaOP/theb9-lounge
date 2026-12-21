@@ -43,6 +43,7 @@ public class BillingService {
     private final NotificationService notificationService;
     private final AuditService auditService;
     private final TableSessionRepository tableSessionRepository;
+    private final CrmService crmService;
 
     public BillingService(OrderRepository orderRepository, OrderItemRepository orderItemRepository,
                           InvoiceRepository invoiceRepository, InvoiceItemRepository invoiceItemRepository,
@@ -53,7 +54,7 @@ public class BillingService {
                           LoyaltyTransactionRepository loyaltyTransactionRepository, SequenceService sequenceService,
                           PricingService pricingService, OrderService orderService, SettingsService settings,
                           NotificationService notificationService, AuditService auditService,
-                          TableSessionRepository tableSessionRepository) {
+                          TableSessionRepository tableSessionRepository, CrmService crmService) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.invoiceRepository = invoiceRepository;
@@ -74,6 +75,7 @@ public class BillingService {
         this.notificationService = notificationService;
         this.auditService = auditService;
         this.tableSessionRepository = tableSessionRepository;
+        this.crmService = crmService;
     }
 
     private static final List<String> SPLITTABLE_INVOICE_STATUSES = List.of("DRAFT", "FINALIZED", "PARTIALLY_PAID");
@@ -582,6 +584,8 @@ public class BillingService {
                 customer.setTotalSpend(Money.nz(customer.getTotalSpend()).add(Money.nz(order.getTotalAmount())));
                 customer.setLastVisitAt(LocalDateTime.now());
                 customerRepository.save(customer);
+                // CRM: log the visit row and recompute the guest's segment.
+                crmService.onOrderSettled(order, actor);
                 if (settings.loyaltyEnabled()) {
                     int points = (int) Math.floor(Money.nz(order.getTotalAmount()).doubleValue() / 100.0 * settings.pointsPerHundred());
                     if (points > 0) {

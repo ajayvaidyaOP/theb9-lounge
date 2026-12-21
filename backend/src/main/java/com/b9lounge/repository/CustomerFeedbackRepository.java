@@ -15,4 +15,5 @@ public interface CustomerFeedbackRepository extends JpaRepository<CustomerFeedba
     Page<CustomerFeedback> findByStatusOrderByCreatedAtDesc(String status, Pageable pageable);
     List<CustomerFeedback> findByOrderId(Long orderId);
     long countByStatus(String status);
+    List<CustomerFeedback> findByCustomerIdOrderByCreatedAtDesc(Long customerId);
 }

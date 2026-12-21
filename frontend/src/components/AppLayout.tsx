@@ -5,6 +5,7 @@ import {
   LayoutDashboard, UtensilsCrossed, Grid2x2, CalendarClock, ShoppingBag, ChefHat, Wine,
   ReceiptText, Users, Package, UserCog, BarChart3, Settings, QrCode, Bell, LogOut,
   Menu as MenuIcon, X, Search, ClipboardList, Wallet, MessageSquareHeart, ChevronRight,
+  Megaphone, Activity,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
@@ -57,6 +58,8 @@ const NAV: NavGroup[] = [
     label: 'Guests',
     items: [
       { to: '/customers', label: 'Customers & CRM', icon: <Users className="h-[18px] w-[18px]" />, permission: 'CUSTOMER_VIEW' },
+      { to: '/campaigns', label: 'Campaigns', icon: <Megaphone className="h-[18px] w-[18px]" />, permission: 'CUSTOMER_VIEW' },
+      { to: '/crm-analytics', label: 'Customer Insights', icon: <Activity className="h-[18px] w-[18px]" />, permission: 'CUSTOMER_VIEW' },
       { to: '/feedback', label: 'Feedback', icon: <MessageSquareHeart className="h-[18px] w-[18px]" />, permission: 'FEEDBACK_VIEW' },
     ],
   },

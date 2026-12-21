@@ -363,6 +363,128 @@ export interface Customer {
   createdAt?: string;
 }
 
+export interface CustomerNote {
+  id: number;
+  customerId: number;
+  noteType?: string;
+  content: string;
+  createdBy?: number;
+  createdByName?: string;
+  createdAt?: string;
+}
+
+export interface TimelineEvent {
+  type: string;
+  at: string;
+  title: string;
+  detail?: string;
+  status?: string;
+  referenceId?: number;
+  amount?: number;
+}
+
+export interface CrmCampaign {
+  id: number;
+  name: string;
+  channel: string;
+  status: string;
+  segment?: string;
+  minSpend?: number;
+  minVisits?: number;
+  dormantDays?: number;
+  vipOnly?: boolean;
+  consentRequired?: boolean;
+  subject?: string;
+  message: string;
+  scheduledAt?: string;
+  sentAt?: string;
+  totalRecipients?: number;
+  sentCount?: number;
+  failedCount?: number;
+  createdBy?: number;
+  createdByName?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CampaignRecipient {
+  id: number;
+  campaignId: number;
+  customerId: number;
+  customerName?: string;
+  mobile?: string;
+  email?: string;
+  status: string;
+  rendered?: string;
+  error?: string;
+  createdAt?: string;
+}
+
+export interface CrmAutomation {
+  id: number;
+  name: string;
+  triggerType: string;
+  channel: string;
+  template: string;
+  bonusPoints?: number;
+  daysBefore?: number;
+  dormantDays?: number;
+  status: string;
+  consentRequired?: boolean;
+  lastRunAt?: string;
+  createdBy?: number;
+  createdByName?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CrmAutomationRun {
+  id: number;
+  automationId: number;
+  customerId: number;
+  customerName?: string;
+  channel?: string;
+  status: string;
+  message?: string;
+  pointsAwarded?: number;
+  runKey?: string;
+  createdAt?: string;
+}
+
+export interface CrmAnalytics {
+  totalCustomers: number;
+  vip: number;
+  repeat: number;
+  dormant: number;
+  atRisk: number;
+  newGuests30d: number;
+  totalSpend: number;
+  avgSpend: number;
+  avgVisits: number;
+  avgRecency: number;
+  avgClv: number;
+  segmentDistribution: Record<string, number>;
+  visitDistribution: { label: string; count: number }[];
+  topCustomers: {
+    id: number;
+    customerCode?: string;
+    fullName: string;
+    segment?: string;
+    totalVisits?: number;
+    totalSpend?: number;
+    clv?: number;
+    churnRisk?: string;
+  }[];
+}
+
+export interface DuplicatePair {
+  reason?: string;
+  matchKey?: string;
+  primary: Customer;
+  secondary: Customer;
+  score?: number;
+}
+
 export interface Reservation {
   id: number;
   referenceNumber: string;

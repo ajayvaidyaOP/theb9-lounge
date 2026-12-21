@@ -9,4 +9,6 @@ import java.util.List;
 @Repository
 public interface CustomerVisitRepository extends JpaRepository<CustomerVisit, Long> {
     List<CustomerVisit> findByCustomerIdOrderByVisitDateDesc(Long customerId);
+    boolean existsByOrderId(Long orderId);
+    long countByCustomerId(Long customerId);
 }

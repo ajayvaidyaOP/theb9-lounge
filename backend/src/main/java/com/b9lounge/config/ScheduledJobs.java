@@ -5,6 +5,9 @@ import com.b9lounge.entity.BarTicket;
 import com.b9lounge.repository.BarTicketRepository;
 import com.b9lounge.repository.KitchenTicketRepository;
 import com.b9lounge.repository.RefreshTokenRepository;
+import com.b9lounge.service.AutomationService;
+import com.b9lounge.service.CampaignService;
+import com.b9lounge.service.CrmService;
 import com.b9lounge.service.InventoryService;
 import com.b9lounge.service.NotificationService;
 import com.b9lounge.service.QrVerificationService;
@@ -33,11 +36,15 @@ public class ScheduledJobs {
     private final SettingsService settings;
     private final InventoryService inventoryService;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final CrmService crmService;
+    private final CampaignService campaignService;
+    private final AutomationService automationService;
 
     public ScheduledJobs(QrVerificationService qrVerificationService, KitchenTicketRepository kitchenTicketRepository,
                          BarTicketRepository barTicketRepository, NotificationService notificationService,
                          SettingsService settings, InventoryService inventoryService,
-                         RefreshTokenRepository refreshTokenRepository) {
+                         RefreshTokenRepository refreshTokenRepository, CrmService crmService,
+                         CampaignService campaignService, AutomationService automationService) {
         this.qrVerificationService = qrVerificationService;
         this.kitchenTicketRepository = kitchenTicketRepository;
         this.barTicketRepository = barTicketRepository;
@@ -45,6 +52,9 @@ public class ScheduledJobs {
         this.settings = settings;
         this.inventoryService = inventoryService;
         this.refreshTokenRepository = refreshTokenRepository;
+        this.crmService = crmService;
+        this.campaignService = campaignService;
+        this.automationService = automationService;
     }
 
     @Scheduled(fixedDelay = 60_000)
@@ -92,5 +102,38 @@ public class ScheduledJobs {
     @Scheduled(cron = "0 30 3 * * *")
     public void cleanupExpiredTokens() {
         refreshTokenRepository.deleteByExpiresAtBefore(LocalDateTime.now().minusDays(1));
+    }
+
+    /** Fire due CRMs automations (birthday / anniversary / win-back) every morning. */
+    @Scheduled(cron = "0 0 9 * * *")
+    public void runCrmAutomations() {
+        try {
+            var result = automationService.runAll();
+            log.info("CRM automations run: {} sent", result.get("totalSent"));
+        } catch (Exception e) {
+            log.warn("CRM automation run skipped: {}", e.getMessage());
+        }
+    }
+
+    /** Dispatch scheduled CRM campaigns whose time has arrived. */
+    @Scheduled(fixedDelay = 60_000)
+    public void sendScheduledCampaigns() {
+        try {
+            var sent = campaignService.sendDueScheduled();
+            if (!sent.isEmpty()) log.info("Scheduled CRM campaigns sent: {}", sent);
+        } catch (Exception e) {
+            log.warn("Scheduled CRM campaign dispatch failed: {}", e.getMessage());
+        }
+    }
+
+    /** Refresh customer segments once a day so recency-driven changes (dormant, frequent) apply. */
+    @Scheduled(cron = "0 15 4 * * *")
+    public void recalculateCustomerSegments() {
+        try {
+            int changed = crmService.recalcAllSegments();
+            if (changed > 0) log.info("Recalculated {} customer segments", changed);
+        } catch (Exception e) {
+            log.warn("Segment recalculation failed: {}", e.getMessage());
+        }
     }
 }

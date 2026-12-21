@@ -121,4 +121,18 @@ export const STATUS_COLORS: Record<string, string> = {
   RECEIVED: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
   SCHEDULED: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
   CHECKED_IN: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+  // CRM / campaigns / automations
+  QUEUED: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
+  SENDING: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+  SENT: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+  SKIPPED: 'bg-zinc-500/15 text-zinc-300 border-zinc-500/30',
+  FAILED_HANDLED: 'bg-zinc-500/15 text-zinc-300 border-zinc-500/30',
+  PAUSED: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+  BIRTHDAY: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30',
+  ANNIVERSARY: 'bg-pink-500/15 text-pink-300 border-pink-500/30',
+  WINBACK: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+  CUSTOM: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
+  WHATSAPP: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+  EMAIL: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
+  SMS: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
 };

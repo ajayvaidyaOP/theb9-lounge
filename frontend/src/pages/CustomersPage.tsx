@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { clsx } from 'clsx';
 import {
-  Users, Plus, Search, RefreshCw, Crown, Star, Phone, Mail, MessageCircle, Gift, Calendar, TrendingUp,
+  Users, Plus, Search, RefreshCw, Crown, Star, Phone, Mail, Gift, Calendar, TrendingUp,
+  History, StickyNote, GitMerge, Trash2, Sparkles, Send, ShoppingBag, MessageSquareHeart, AlertTriangle,
 } from 'lucide-react';
-import { apiGet, apiPatch, apiPost, apiPut, getErrorMessage } from '@/lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut, getErrorMessage } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
-import type { Customer, PageResponse } from '@/types';
+import type { Customer, CustomerNote, DuplicatePair, PageResponse, TimelineEvent } from '@/types';
 import { PageHeader } from '@/components/AppLayout';
 import { Badge, Button, Card, EmptyState, Input, Modal, PageLoader, Select, StatCard, Textarea } from '@/components/ui';
 import { fmtDate, fmtDateTime, money, num, smartLabel } from '@/lib/format';
@@ -32,9 +33,11 @@ export function CustomersPage() {
   const [segment, setSegment] = useState('');
   const [selected, setSelected] = useState<Customer | null>(null);
   const [showForm, setShowForm] = useState<Customer | 'new' | null>(null);
-  const [tab, setTab] = useState<'overview' | 'loyalty' | 'visits'>('overview');
+  const [tab, setTab] = useState<'overview' | 'loyalty' | 'visits' | 'timeline' | 'notes'>('overview');
+  const [showDuplicates, setShowDuplicates] = useState(false);
 
   const canManage = hasPermission('CUSTOMER_MANAGE');
+  const canMerge = hasPermission('CRM_DATA_MANAGE') || canManage;
 
   const { data: page, isLoading } = useQuery<PageResponse<Customer>>({
     queryKey: ['customers', q, segment],
@@ -52,6 +55,8 @@ export function CustomersPage() {
     loyalty: LoyaltyAccount | null;
     visits: { id: number; visitDate: string; partySize: number; spendAmount: number; notes?: string }[];
     recentOrders: { id: number; orderNumber: string; status: string; totalAmount: number; placedAt: string }[];
+    notes?: CustomerNote[];
+    timeline?: TimelineEvent[];
   }>({
     queryKey: ['customer', selected?.id],
     queryFn: () => apiGet(`/customers/${selected!.id}`),
@@ -102,6 +107,53 @@ export function CustomersPage() {
     onError: (err) => toastError('Redeem failed', getErrorMessage(err)),
   });
 
+  const addNote = useMutation({
+    mutationFn: ({ customerId, noteType, content }: { customerId: number; noteType: string; content: string }) =>
+      apiPost(`/crm/customers/${customerId}/notes`, { noteType, content }),
+    onSuccess: () => {
+      success('Note added');
+      queryClient.invalidateQueries({ queryKey: ['customer'] });
+    },
+    onError: (err) => toastError('Could not add note', getErrorMessage(err)),
+  });
+
+  const deleteNote = useMutation({
+    mutationFn: (noteId: number) => apiDelete(`/crm/notes/${noteId}`),
+    onSuccess: () => {
+      success('Note removed');
+      queryClient.invalidateQueries({ queryKey: ['customer'] });
+    },
+    onError: (err) => toastError('Could not remove note', getErrorMessage(err)),
+  });
+
+  const recalcSegments = useMutation({
+    mutationFn: () => apiPost<{ changed: number }>('/crm/recalculate-segments'),
+    onSuccess: (res) => {
+      success('Segments recalculated', `${res?.changed ?? 0} guest(s) updated`);
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
+      queryClient.invalidateQueries({ queryKey: ['customer'] });
+    },
+    onError: (err) => toastError('Recalculation failed', getErrorMessage(err)),
+  });
+
+  const merge = useMutation({
+    mutationFn: ({ primaryId, secondaryId }: { primaryId: number; secondaryId: number }) =>
+      apiPost('/crm/merge', { primaryId, secondaryId }),
+    onSuccess: () => {
+      success('Guests merged');
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
+      queryClient.invalidateQueries({ queryKey: ['customer'] });
+      queryClient.invalidateQueries({ queryKey: ['crm-duplicates'] });
+    },
+    onError: (err) => toastError('Merge failed', getErrorMessage(err)),
+  });
+
+  const { data: duplicates = [] } = useQuery<DuplicatePair[]>({
+    queryKey: ['crm-duplicates'],
+    queryFn: () => apiGet<DuplicatePair[]>('/crm/duplicates').catch(() => [] as DuplicatePair[]),
+    enabled: canMerge && showDuplicates,
+  });
+
   return (
     <>
       <PageHeader
@@ -113,6 +165,16 @@ export function CustomersPage() {
             <Button variant="ghost" size="sm" icon={<RefreshCw className="h-4 w-4" />} onClick={() => queryClient.invalidateQueries({ queryKey: ['customers'] })}>
               Refresh
             </Button>
+            {canManage && (
+              <Button variant="secondary" size="sm" icon={<RefreshCw className="h-4 w-4" />} loading={recalcSegments.isPending} onClick={() => recalcSegments.mutate()}>
+                Recalculate segments
+              </Button>
+            )}
+            {canMerge && (
+              <Button variant="secondary" size="sm" icon={<GitMerge className="h-4 w-4" />} onClick={() => setShowDuplicates(true)}>
+                Merge duplicates
+              </Button>
+            )}
             {canManage && (
               <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setShowForm('new')}>
                 Add customer
@@ -222,7 +284,7 @@ export function CustomersPage() {
             </div>
 
             <div className="flex gap-2 border-b border-b9-border">
-              {(['overview', 'loyalty', 'visits'] as const).map((t) => (
+              {(['overview', 'loyalty', 'visits', 'timeline', 'notes'] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTab(t)}
@@ -344,6 +406,62 @@ export function CustomersPage() {
                 </div>
               </div>
             )}
+
+            {tab === 'timeline' && (
+              <TimelinePanel events={detail?.timeline ?? []} />
+            )}
+
+            {tab === 'notes' && (
+              <NotesPanel
+                notes={detail?.notes ?? []}
+                canManage={canManage}
+                busy={addNote.isPending}
+                onAdd={(noteType, content) => selected && addNote.mutate({ customerId: selected.id, noteType, content })}
+                onDelete={(noteId) => deleteNote.mutate(noteId)}
+              />
+            )}
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={showDuplicates}
+        onClose={() => setShowDuplicates(false)}
+        title="Possible duplicate guests"
+        size="xl"
+        footer={<Button variant="ghost" size="sm" onClick={() => setShowDuplicates(false)}>Close</Button>}
+      >
+        {duplicates.length === 0 ? (
+          <EmptyState title="No duplicates detected" hint="Guests are matched on shared mobile last-4 digits or identical names." icon={<GitMerge className="h-6 w-6" />} />
+        ) : (
+          <div className="space-y-3">
+            {duplicates.map((d, idx) => (
+              <div key={`${d.primary.id}-${d.secondary.id}-${idx}`} className="rounded-xl border border-b9-border bg-b9-bg/50 p-3">
+                <div className="mb-2 flex items-center gap-2">
+                  <AlertTriangle className="h-3.5 w-3.5 text-b9-warning" />
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-b9-warning">{smartLabel(d.reason ?? 'SIMILAR')}</span>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {[d.primary, d.secondary].map((c, i) => (
+                    <div key={c.id} className="rounded-lg border border-b9-border px-3 py-2">
+                      <p className="text-xs font-semibold text-b9-ivory">{i === 0 ? 'Keep' : 'Merge away'} · {c.fullName}</p>
+                      <p className="text-[11px] text-b9-muted">{c.customerCode} · {c.mobile}</p>
+                      <p className="text-[11px] text-b9-muted">{c.totalVisits ?? 0} visits · {money(c.totalSpend ?? 0)}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-2 flex justify-end">
+                  <Button
+                    size="sm"
+                    loading={merge.isPending}
+                    icon={<GitMerge className="h-3.5 w-3.5" />}
+                    onClick={() => merge.mutate({ primaryId: d.primary.id, secondaryId: d.secondary.id })}
+                  >
+                    Merge into {d.primary.fullName}
+                  </Button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </Modal>
@@ -361,6 +479,110 @@ export function CustomersPage() {
         />
       )}
     </>
+  );
+}
+
+const TIMELINE_ICON: Record<string, React.ReactNode> = {
+  ORDER: <ShoppingBag className="h-3.5 w-3.5" />,
+  RESERVATION: <Calendar className="h-3.5 w-3.5" />,
+  FEEDBACK: <MessageSquareHeart className="h-3.5 w-3.5" />,
+  NOTE: <StickyNote className="h-3.5 w-3.5" />,
+  AUTOMATION: <Sparkles className="h-3.5 w-3.5" />,
+  CAMPAIGN: <Send className="h-3.5 w-3.5" />,
+};
+
+function TimelinePanel({ events }: { events: TimelineEvent[] }) {
+  if (events.length === 0) {
+    return <EmptyState title="No activity yet" hint="Orders, reservations, feedback, notes and campaigns will appear here." icon={<History className="h-6 w-6" />} />;
+  }
+  return (
+    <div className="space-y-2">
+      {events.map((e, i) => (
+        <div key={`${e.type}-${e.referenceId ?? i}-${e.at}`} className="flex gap-3 rounded-lg border border-b9-border bg-b9-bg/50 px-3 py-2.5">
+          <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-b9-gold/10 text-b9-gold">
+            {TIMELINE_ICON[e.type] ?? <History className="h-3.5 w-3.5" />}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs font-medium text-b9-ivory">{e.title}</p>
+              {e.status && <Badge status={e.status} />}
+            </div>
+            {e.detail && <p className="mt-0.5 break-words text-[11px] text-b9-muted">{e.detail}</p>}
+            <p className="mt-0.5 text-[10px] text-b9-muted">
+              {e.at ? fmtDateTime(e.at) : ''}
+              {(e as unknown as { by?: string }).by ? ` · by ${(e as unknown as { by?: string }).by}` : ''}
+            </p>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function NotesPanel({
+  notes,
+  canManage,
+  busy,
+  onAdd,
+  onDelete,
+}: {
+  notes: CustomerNote[];
+  canManage: boolean;
+  busy: boolean;
+  onAdd: (noteType: string, content: string) => void;
+  onDelete: (noteId: number) => void;
+}) {
+  const [noteType, setNoteType] = useState('GENERAL');
+  const [content, setContent] = useState('');
+  const submit = () => {
+    if (!content.trim()) return;
+    onAdd(noteType, content.trim());
+    setContent('');
+  };
+  return (
+    <div className="space-y-4">
+      {canManage && (
+        <div className="rounded-xl border border-b9-border bg-b9-bg/50 p-3">
+          <p className="b9-eyebrow mb-2">Add a note</p>
+          <div className="flex flex-wrap items-end gap-2">
+            <Select label="Type" value={noteType} onChange={(e) => setNoteType(e.target.value)} className="w-40">
+              {['GENERAL', 'PREFERENCE', 'OCCASION', 'FOLLOW_UP', 'COMPLAINT'].map((t) => (
+                <option key={t} value={t}>{smartLabel(t)}</option>
+              ))}
+            </Select>
+            <Input label="Note" placeholder="e.g. Prefers window seat, allergic to nuts" value={content} onChange={(e) => setContent(e.target.value)} className="min-w-[220px] flex-1" />
+            <Button size="sm" loading={busy} disabled={!content.trim()} onClick={submit}>Add note</Button>
+          </div>
+        </div>
+      )}
+      {notes.length === 0 ? (
+        <EmptyState title="No notes yet" hint="Capture guest preferences, occasions and follow-ups here." icon={<StickyNote className="h-6 w-6" />} />
+      ) : (
+        <div className="space-y-2">
+          {notes.map((n) => (
+            <div key={n.id} className="rounded-lg border border-b9-border bg-b9-bg/50 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Badge status={n.noteType ?? 'GENERAL'} />
+                  <span className="text-[10px] text-b9-muted">{n.createdAt ? fmtDateTime(n.createdAt) : ''}</span>
+                </div>
+                {canManage && (
+                  <button
+                    aria-label="Delete note"
+                    className="rounded p-1 text-b9-muted transition hover:bg-b9-surface2 hover:text-b9-error"
+                    onClick={() => onDelete(n.id)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <p className="mt-1.5 text-xs text-b9-ivory">{n.content}</p>
+              {n.createdByName && <p className="mt-1 text-[10px] text-b9-muted">by {n.createdByName}</p>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
