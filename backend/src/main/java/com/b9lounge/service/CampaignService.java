@@ -347,9 +347,15 @@ public class CampaignService {
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("campaign", c);
         resp.put("recipients", recipients);
-        resp.put("audiencePreview", audience(filterOf(c)).stream().limit(50).map(x -> Map.of(
-                "id", x.getId(), "fullName", x.getFullName(), "mobile", x.getMobile(),
-                "email", x.getEmail() == null ? "" : x.getEmail(), "segment", x.getSegment())).toList());
+        resp.put("audiencePreview", audience(filterOf(c)).stream().limit(50).map(x -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", x.getId());
+            m.put("fullName", x.getFullName() == null ? "" : x.getFullName());
+            m.put("mobile", x.getMobile() == null ? "" : x.getMobile());
+            m.put("email", x.getEmail() == null ? "" : x.getEmail());
+            m.put("segment", x.getSegment() == null ? "" : x.getSegment());
+            return m;
+        }).toList());
         resp.put("stats", Map.of(
                 "total", recipients.size(),
                 "sent", recipientRepository.countByCampaignIdAndStatus(id, "SENT"),

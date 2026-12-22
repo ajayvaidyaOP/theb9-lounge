@@ -106,9 +106,15 @@ public class CrmController {
         resp.put("loyaltyTransactions", loyaltyAccountRepository.findByCustomerId(id)
                 .map(a -> loyaltyTransactionRepository.findByLoyaltyAccountIdOrderByCreatedAtDesc(a.getId()))
                 .orElse(List.of()));
-        resp.put("recentOrders", orderRepository.findTop20ByCustomerIdOrderByPlacedAtDesc(id).stream().map(o -> Map.of(
-                "id", o.getId(), "orderNumber", o.getOrderNumber(), "status", o.getStatus(),
-                "totalAmount", o.getTotalAmount(), "placedAt", o.getPlacedAt() != null ? o.getPlacedAt().toString() : "")).toList());
+        resp.put("recentOrders", orderRepository.findTop20ByCustomerIdOrderByPlacedAtDesc(id).stream().map(o -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", o.getId());
+            m.put("orderNumber", o.getOrderNumber() == null ? "" : o.getOrderNumber());
+            m.put("status", o.getStatus() == null ? "" : o.getStatus());
+            m.put("totalAmount", o.getTotalAmount() == null ? BigDecimal.ZERO : o.getTotalAmount());
+            m.put("placedAt", o.getPlacedAt() != null ? o.getPlacedAt().toString() : "");
+            return m;
+        }).toList());
         resp.put("timeline", crmService.timeline(id));
         return ApiResponse.ok(resp);
     }
@@ -305,7 +311,10 @@ public class CrmController {
     @PreAuthorize("hasAuthority('PERM_CRM_DATA_MANAGE')")
     public ApiResponse<Map<String, Object>> merge(@Valid @RequestBody MergeBody body) {
         Customer primary = crmService.merge(body.primaryId(), body.secondaryId(), CurrentUser.get());
-        return ApiResponse.ok("Customers merged", Map.of("primaryId", primary.getId(), "customerCode", primary.getCustomerCode()));
+        Map<String, Object> merged = new LinkedHashMap<>();
+        merged.put("primaryId", primary.getId());
+        merged.put("customerCode", primary.getCustomerCode() == null ? "" : primary.getCustomerCode());
+        return ApiResponse.ok("Customers merged", merged);
     }
 
     // =====================================================================
