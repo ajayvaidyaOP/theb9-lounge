@@ -148,7 +148,7 @@ export function MenuPage() {
                         <span
                           className={clsx(
                             'inline-block h-2.5 w-2.5 rounded-sm border',
-                            item.foodType === 'NON_VEG' ? 'border-red-400 bg-red-500' : item.foodType === 'EGG' ? 'border-amber-400 bg-amber-400' : 'border-emerald-400 bg-emerald-500',
+                            item.foodType === 'NON_VEG' ? 'border-b9-error bg-b9-error' : item.foodType === 'EGG' ? 'border-b9-warning bg-b9-warning' : 'border-b9-success bg-b9-success',
                           )}
                         />
                         <p className="truncate text-sm font-semibold text-b9-ivory">{item.name}</p>

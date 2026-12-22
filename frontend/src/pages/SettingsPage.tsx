@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { clsx } from 'clsx';
-import { Settings as SettingsIcon, RefreshCw, Save, Percent, Building2, ShieldCheck, Bell } from 'lucide-react';
+import {
+  Settings as SettingsIcon, RefreshCw, Save, Percent, Building2, ShieldCheck, Bell,
+  CalendarRange, Printer, DatabaseBackup, Sparkles, Send,
+} from 'lucide-react';
 import { apiGet, apiPost, apiPut, getErrorMessage } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
@@ -24,12 +27,20 @@ type Tab = 'general' | 'tax' | 'qr' | 'operations' | 'crm';
 
 const CATEGORY_META: Record<string, { label: string; icon: React.ReactNode; hint: string }> = {
   GENERAL: { label: 'Restaurant profile', icon: <Building2 className="h-4 w-4" />, hint: 'Name, address and branding shown across the system and receipts.' },
+  PROFILE: { label: 'Restaurant profile', icon: <Building2 className="h-4 w-4" />, hint: 'Name, address, contact and branding shown across the system and receipts.' },
   BUSINESS: { label: 'Billing rules', icon: <Percent className="h-4 w-4" />, hint: 'GST, service charge, rounding and invoice numbering.' },
+  BILLING: { label: 'Billing rules', icon: <Percent className="h-4 w-4" />, hint: 'Invoice prefix, numbering, rounding and service charge.' },
   QR_SECURITY: { label: 'QR ordering & security', icon: <ShieldCheck className="h-4 w-4" />, hint: 'Geofence, Wi-Fi, session lifetime and anti-sharing controls.' },
   TAX: { label: 'Tax settings', icon: <Percent className="h-4 w-4" />, hint: 'Default tax behaviour.' },
   NOTIFICATION: { label: 'Notifications', icon: <Bell className="h-4 w-4" />, hint: 'Alert delays and escalation windows.' },
   LOYALTY: { label: 'Loyalty programme', icon: <SettingsIcon className="h-4 w-4" />, hint: 'Earn and redeem ratios.' },
   ALCOHOL: { label: 'Alcohol compliance', icon: <ShieldCheck className="h-4 w-4" />, hint: 'Legal drinking age and verification rules.' },
+  COMPLIANCE: { label: 'Alcohol compliance', icon: <ShieldCheck className="h-4 w-4" />, hint: 'Legal drinking age and verification rules.' },
+  RESERVATION: { label: 'Reservations', icon: <CalendarRange className="h-4 w-4" />, hint: 'Deposits, slot duration and booking windows.' },
+  PRINTER: { label: 'Printers & KOT', icon: <Printer className="h-4 w-4" />, hint: 'Station names printed on kitchen, bar and billing tickets.' },
+  BACKUP: { label: 'Backup & retention', icon: <DatabaseBackup className="h-4 w-4" />, hint: 'How long operational snapshots are kept.' },
+  CRM: { label: 'CRM & loyalty automation', icon: <Sparkles className="h-4 w-4" />, hint: 'Birthday, anniversary and win-back automation controls.' },
+  MESSAGING: { label: 'Messaging providers', icon: <Send className="h-4 w-4" />, hint: 'Email, SMS and WhatsApp delivery gateway configuration.' },
   FEEDBACK: { label: 'Feedback', icon: <Bell className="h-4 w-4" />, hint: 'Guest feedback collection controls.' },
 };
 
@@ -74,10 +85,13 @@ export function SettingsPage() {
     return Array.from(m.entries());
   }, [settings]);
 
+  // Category codes come from the backend seed data (PROFILE, BILLING, QR_SECURITY,
+  // COMPLIANCE, RESERVATION, NOTIFICATION, LOYALTY, FEEDBACK, PRINTER, BACKUP,
+  // CRM, MESSAGING). Legacy aliases are kept so older installs still render.
   const activeCategories: string[] =
-    tab === 'general' ? ['GENERAL', 'BUSINESS']
-      : tab === 'qr' ? ['QR_SECURITY', 'ALCOHOL']
-        : tab === 'operations' ? ['OPERATIONS', 'NOTIFICATION', 'LOYALTY', 'FEEDBACK']
+    tab === 'general' ? ['PROFILE', 'GENERAL', 'BILLING', 'BUSINESS']
+      : tab === 'qr' ? ['QR_SECURITY', 'COMPLIANCE', 'ALCOHOL']
+        : tab === 'operations' ? ['RESERVATION', 'NOTIFICATION', 'LOYALTY', 'FEEDBACK', 'PRINTER', 'BACKUP', 'OPERATIONS']
           : tab === 'crm' ? ['CRM', 'MESSAGING'] : [];
 
   function valueOf(s: RestaurantSetting): string {
