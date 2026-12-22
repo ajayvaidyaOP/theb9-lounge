@@ -15,6 +15,8 @@ import { fmtDate, fmtDateTime, money, num, smartLabel } from '@/lib/format';
 
 const SEGMENTS = ['NEW', 'REGULAR', 'FREQUENT', 'VIP', 'DORMANT'];
 
+const pairKey = (d: DuplicatePair, idx: number) => `${d.primary.id}-${d.secondary.id}-${idx}`;
+
 interface LoyaltyAccount {
   id: number;
   customerId: number;
@@ -35,23 +37,25 @@ export function CustomersPage() {
   const [showForm, setShowForm] = useState<Customer | 'new' | null>(null);
   const [tab, setTab] = useState<'overview' | 'loyalty' | 'visits' | 'timeline' | 'notes'>('overview');
   const [showDuplicates, setShowDuplicates] = useState(false);
+  const [keepChoice, setKeepChoice] = useState<Record<string, number>>({});
 
   const canManage = hasPermission('CUSTOMER_MANAGE');
   const canDataManage = hasPermission('CRM_DATA_MANAGE');
 
+  const [pageNo, setPageNo] = useState(0);
   const { data: page, isLoading, isError: custError, refetch: refetchCustomers, isFetching: fetchingCustomers } = useQuery<PageResponse<Customer>>({
-    queryKey: ['customers', q, segment],
-    refetchInterval: (q) => (q.state.status === 'error' ? 4000 : false),
+    queryKey: ['customers', q, segment, pageNo],
+    refetchInterval: (q) => (q.state.status === 'error' && (q.state.error as { status?: number } | null)?.status !== 403 ? 4000 : false),
     queryFn: () =>
       apiGet('/customers', {
-        page: 0,
-        size: 100,
+        page: pageNo,
+        size: 50,
         ...(q.trim() ? { q: q.trim() } : {}),
         ...(segment ? { segment } : {}),
       }),
   });
 
-  const { data: detail } = useQuery<{
+  const { data: detail, isError: detailError, refetch: refetchDetail, isFetching: fetchingDetail } = useQuery<{
     customer: Customer;
     loyalty: LoyaltyAccount | null;
     visits: { id: number; visitDate: string; partySize: number; spendAmount: number; notes?: string }[];
@@ -65,11 +69,6 @@ export function CustomersPage() {
     enabled: !!selected,
   });
 
-  const { data: accounts = [] } = useQuery<LoyaltyAccount[]>({
-    queryKey: ['loyalty-accounts'],
-    queryFn: () => apiGet<LoyaltyAccount[]>('/loyalty/accounts').catch(() => [] as LoyaltyAccount[]),
-  });
-
   const customers = page?.content ?? [];
 
   const stats = {
@@ -78,11 +77,27 @@ export function CustomersPage() {
     repeat: customers.filter((c) => (c.totalVisits ?? 0) > 1).length,
     spend: customers.reduce((s, c) => s + Number(c.totalSpend ?? 0), 0),
   };
+  const paged = !!page && page.totalPages > 1;
 
   const toggleVip = useMutation({
-    mutationFn: (c: Customer) => apiPut(`/customers/${c.id}`, { isVip: !c.isVip }),
-    onSuccess: () => {
-      success('Customer updated');
+    mutationFn: (c: Customer) =>
+      apiPut(`/customers/${c.id}`, {
+        fullName: c.fullName,
+        mobile: c.mobile,
+        email: c.email ?? undefined,
+        gender: c.gender ?? undefined,
+        dateOfBirth: c.dateOfBirth ?? undefined,
+        anniversaryDate: c.anniversaryDate ?? undefined,
+        notes: c.notes ?? undefined,
+        segment: c.isVip ? 'REGULAR' : 'VIP',
+        isVip: !c.isVip,
+        marketingConsent: c.marketingConsent,
+        consentWhatsapp: c.consentWhatsapp,
+        consentEmail: c.consentEmail,
+        consentSms: c.consentSms,
+      }),
+    onSuccess: (_data, c) => {
+      success('Customer updated', c.isVip ? `${c.fullName} is no longer VIP` : `${c.fullName} is now VIP`);
       queryClient.invalidateQueries({ queryKey: ['customers'] });
       queryClient.invalidateQueries({ queryKey: ['customer'] });
     },
@@ -91,11 +106,17 @@ export function CustomersPage() {
 
   const updateConsent = useMutation({
     mutationFn: ({ id, body }: { id: number; body: Record<string, boolean> }) => apiPatch(`/customers/${id}/consent`, body),
-    onSuccess: () => {
-      success('Consent updated');
+    onSuccess: (_data, vars) => {
+      success('Consent updated', Object.entries(vars.body).map(([k, v]) => `${smartLabel(k.replace('consent', ''))} ${v ? 'on' : 'off'}`).join(', '));
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
+      queryClient.invalidateQueries({ queryKey: ['customer'] });
+    },
+    onError: (err) => {
+      toastError('Update failed', getErrorMessage(err));
+      // Roll back the optimistic flip on the modal + list.
+      queryClient.invalidateQueries({ queryKey: ['customer'] });
       queryClient.invalidateQueries({ queryKey: ['customers'] });
     },
-    onError: (err) => toastError('Update failed', getErrorMessage(err)),
   });
 
   const redeem = useMutation({
@@ -104,6 +125,7 @@ export function CustomersPage() {
     onSuccess: () => {
       success('Points redeemed');
       queryClient.invalidateQueries({ queryKey: ['customer'] });
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
       queryClient.invalidateQueries({ queryKey: ['loyalty-accounts'] });
     },
     onError: (err) => toastError('Redeem failed', getErrorMessage(err)),
@@ -134,6 +156,7 @@ export function CustomersPage() {
       success('Segments recalculated', `${res?.changed ?? 0} guest(s) updated`);
       queryClient.invalidateQueries({ queryKey: ['customers'] });
       queryClient.invalidateQueries({ queryKey: ['customer'] });
+      queryClient.invalidateQueries({ queryKey: ['crm-analytics'] });
     },
     onError: (err) => toastError('Recalculation failed', getErrorMessage(err)),
   });
@@ -150,10 +173,11 @@ export function CustomersPage() {
     onError: (err) => toastError('Merge failed', getErrorMessage(err)),
   });
 
-  const { data: duplicates = [] } = useQuery<DuplicatePair[]>({
+  const { data: duplicates = [], isLoading: loadingDuplicates, isError: duplicatesError, error: duplicatesErrorObj, refetch: refetchDuplicates, isFetching: fetchingDuplicates } = useQuery<DuplicatePair[]>({
     queryKey: ['crm-duplicates'],
-    queryFn: () => apiGet<DuplicatePair[]>('/crm/duplicates').catch(() => [] as DuplicatePair[]),
+    queryFn: () => apiGet<DuplicatePair[]>('/crm/duplicates'),
     enabled: canDataManage && showDuplicates,
+    refetchInterval: (q) => (q.state.status === 'error' && (q.state.error as { status?: number } | null)?.status !== 403 ? 4000 : false),
   });
 
   return (
@@ -167,7 +191,7 @@ export function CustomersPage() {
             <Button variant="ghost" size="sm" icon={<RefreshCw className="h-4 w-4" />} onClick={() => queryClient.invalidateQueries({ queryKey: ['customers'] })}>
               Refresh
             </Button>
-            {canManage && (
+            {canDataManage && (
               <Button variant="secondary" size="sm" icon={<RefreshCw className="h-4 w-4" />} loading={recalcSegments.isPending} onClick={() => recalcSegments.mutate()}>
                 Recalculate segments
               </Button>
@@ -188,17 +212,17 @@ export function CustomersPage() {
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Total guests" value={num(stats.total)} icon={<Users className="h-5 w-5" />} />
-        <StatCard label="VIP members" value={num(stats.vip)} icon={<Crown className="h-5 w-5" />} accent="gold" />
-        <StatCard label="Repeat guests" value={num(stats.repeat)} sub="2+ visits" icon={<Star className="h-5 w-5" />} accent="green" />
-        <StatCard label="Lifetime spend" value={money(stats.spend, { compact: true })} icon={<TrendingUp className="h-5 w-5" />} accent="blue" />
+        <StatCard label="VIP members" value={num(stats.vip)} sub={paged ? 'on this page' : undefined} icon={<Crown className="h-5 w-5" />} accent="gold" />
+        <StatCard label="Repeat guests" value={num(stats.repeat)} sub={paged ? 'on this page · 2+ visits' : '2+ visits'} icon={<Star className="h-5 w-5" />} accent="green" />
+        <StatCard label="Lifetime spend" value={money(stats.spend, { compact: true })} sub={paged ? 'on this page' : undefined} icon={<TrendingUp className="h-5 w-5" />} accent="blue" />
       </div>
 
       <div className="mb-4 flex flex-wrap gap-2">
         <div className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-b9-muted" />
-          <input className="b9-input pl-9" placeholder="Search name, mobile, email or code…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="b9-input pl-9" placeholder="Search name, mobile, email or code…" value={q} onChange={(e) => { setQ(e.target.value); setPageNo(0); }} />
         </div>
-        <select className="b9-input w-auto" value={segment} onChange={(e) => setSegment(e.target.value)}>
+        <select className="b9-input w-auto" value={segment} onChange={(e) => { setSegment(e.target.value); setPageNo(0); }}>
           <option value="">All segments</option>
           {SEGMENTS.map((s) => (
             <option key={s} value={s}>{smartLabel(s)}</option>
@@ -260,6 +284,21 @@ export function CustomersPage() {
               </table>
             </div>
           )}
+          {page && page.totalPages > 1 && (
+            <div className="flex items-center justify-between border-t border-b9-border/70 px-4 py-3 text-[11px] text-b9-muted">
+              <span>
+                Page {page.page + 1} of {page.totalPages} · {num(page.totalElements)} guest{page.totalElements === 1 ? '' : 's'}
+              </span>
+              <div className="flex gap-2">
+                <Button size="sm" variant="ghost" disabled={page.first} onClick={() => setPageNo((p) => Math.max(0, p - 1))}>
+                  Previous
+                </Button>
+                <Button size="sm" variant="ghost" disabled={page.last} onClick={() => setPageNo((p) => p + 1)}>
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
         </Card>
       )}
 
@@ -272,7 +311,19 @@ export function CustomersPage() {
         footer={
           selected && canManage && (
             <>
-              <Button variant="secondary" size="sm" icon={<Crown className="h-3.5 w-3.5" />} loading={toggleVip.isPending} onClick={() => { toggleVip.mutate(selected); setSelected({ ...selected, isVip: !selected.isVip }); }}>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Crown className="h-3.5 w-3.5" />}
+                loading={toggleVip.isPending}
+                onClick={() => {
+                  const next = { ...selected, isVip: !selected.isVip };
+                  toggleVip.mutate(selected, {
+                    onError: () => setSelected(selected),
+                  });
+                  setSelected(next);
+                }}
+              >
                 {selected.isVip ? 'Remove VIP' : 'Mark VIP'}
               </Button>
               <Button size="sm" onClick={() => setShowForm(selected)}>Edit profile</Button>
@@ -280,7 +331,18 @@ export function CustomersPage() {
           )
         }
       >
-        {selected && (
+        {selected && !detail && fetchingDetail && (
+          <div className="py-10"><PageLoader /></div>
+        )}
+        {selected && !detail && !fetchingDetail && detailError && (
+          <LoadErrorCard
+            title="This guest's profile is taking a moment to load"
+            message={getErrorMessage(detailError)}
+            retrying={fetchingDetail}
+            onRetry={() => refetchDetail()}
+          />
+        )}
+        {selected && detail && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <Badge status={selected.segment} />
@@ -309,12 +371,12 @@ export function CustomersPage() {
 
             {tab === 'overview' && (
               <div className="grid gap-3 sm:grid-cols-2">
-                <InfoRow icon={<Phone className="h-3.5 w-3.5" />} label="Mobile" value={selected.mobile} />
-                <InfoRow icon={<Mail className="h-3.5 w-3.5" />} label="Email" value={selected.email ?? '—'} />
-                <InfoRow icon={<Calendar className="h-3.5 w-3.5" />} label="Birthday" value={selected.dateOfBirth ? fmtDate(selected.dateOfBirth) : '—'} />
-                <InfoRow icon={<Calendar className="h-3.5 w-3.5" />} label="Anniversary" value={selected.anniversaryDate ? fmtDate(selected.anniversaryDate) : '—'} />
-                <InfoRow icon={<Users className="h-3.5 w-3.5" />} label="Total visits" value={String(selected.totalVisits)} />
-                <InfoRow icon={<TrendingUp className="h-3.5 w-3.5" />} label="Lifetime spend" value={money(selected.totalSpend)} />
+                <InfoRow icon={<Phone className="h-3.5 w-3.5" />} label="Mobile" value={detail.customer.mobile} />
+                <InfoRow icon={<Mail className="h-3.5 w-3.5" />} label="Email" value={detail.customer.email ?? '—'} />
+                <InfoRow icon={<Calendar className="h-3.5 w-3.5" />} label="Birthday" value={detail.customer.dateOfBirth ? fmtDate(detail.customer.dateOfBirth) : '—'} />
+                <InfoRow icon={<Calendar className="h-3.5 w-3.5" />} label="Anniversary" value={detail.customer.anniversaryDate ? fmtDate(detail.customer.anniversaryDate) : '—'} />
+                <InfoRow icon={<Users className="h-3.5 w-3.5" />} label="Total visits" value={String(detail.customer.totalVisits ?? 0)} />
+                <InfoRow icon={<TrendingUp className="h-3.5 w-3.5" />} label="Lifetime spend" value={money(detail.customer.totalSpend)} />
               </div>
             )}
 
@@ -328,14 +390,19 @@ export function CustomersPage() {
                     ['consentEmail', 'Email'],
                     ['consentSms', 'SMS'],
                   ].map(([key, label]) => {
-                    const active = Boolean((selected as unknown as Record<string, boolean>)[key]);
+                    const consentSource = (detail?.customer ?? selected) as unknown as Record<string, boolean>;
+                    const active = Boolean(consentSource[key]);
                     return (
                       <button
                         key={key}
                         disabled={!canManage}
                         onClick={() => {
                           const next = !active;
-                          updateConsent.mutate({ id: selected.id, body: { [key]: next } });
+                          const prev = selected;
+                          updateConsent.mutate(
+                            { id: selected.id, body: { [key]: next } },
+                            { onError: () => setSelected(prev) },
+                          );
                           setSelected({ ...selected, [key]: next });
                         }}
                         className={clsx(
@@ -380,7 +447,9 @@ export function CustomersPage() {
                                 <span className="text-b9-muted">{t.description ?? '—'}</span>
                               </div>
                               <div className="flex items-center gap-3">
-                                <span className="font-semibold text-b9-gold">+{t.points}</span>
+                                <span className={clsx('font-semibold', t.transactionType === 'REDEEM' ? 'text-b9-rose' : 'text-b9-gold')}>
+                                  {t.transactionType === 'REDEEM' ? '−' : '+'}{t.points}
+                                </span>
                                 <span className="text-b9-muted">bal {t.balanceAfter}</span>
                                 <span className="text-[10px] text-b9-muted">{t.createdAt ? fmtDateTime(t.createdAt) : ''}</span>
                               </div>
@@ -462,7 +531,16 @@ export function CustomersPage() {
         size="xl"
         footer={<Button variant="ghost" size="sm" onClick={() => setShowDuplicates(false)}>Close</Button>}
       >
-        {duplicates.length === 0 ? (
+        {loadingDuplicates ? (
+          <div className="py-10"><PageLoader /></div>
+        ) : duplicatesError && duplicates.length === 0 ? (
+          <LoadErrorCard
+            title="Duplicate scan is taking a moment"
+            message={getErrorMessage(duplicatesErrorObj)}
+            retrying={fetchingDuplicates}
+            onRetry={() => refetchDuplicates()}
+          />
+        ) : duplicates.length === 0 ? (
           <EmptyState title="No duplicates detected" hint="Guests are matched on shared mobile last-4 digits or identical names." icon={<GitMerge className="h-6 w-6" />} />
         ) : (
           <div className="space-y-3">
@@ -474,22 +552,40 @@ export function CustomersPage() {
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {[d.primary, d.secondary].map((c, i) => (
-                    <div key={c.id} className="rounded-lg border border-b9-border px-3 py-2">
-                      <p className="text-xs font-semibold text-b9-ivory">{i === 0 ? 'Keep' : 'Merge away'} · {c.fullName}</p>
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setKeepChoice((prev) => ({ ...prev, [pairKey(d, idx)]: i }))}
+                      className={clsx(
+                        'rounded-lg border px-3 py-2 text-left transition',
+                        (keepChoice[pairKey(d, idx)] ?? 0) === i
+                          ? 'border-b9-gold/50 bg-b9-gold/10'
+                          : 'border-b9-border hover:border-b9-gold/30',
+                      )}
+                    >
+                      <p className="text-xs font-semibold text-b9-ivory">
+                        {(keepChoice[pairKey(d, idx)] ?? 0) === i ? 'Keep' : 'Merge away'} · {c.fullName}
+                      </p>
                       <p className="text-[11px] text-b9-muted">{c.customerCode} · {c.mobile}</p>
                       <p className="text-[11px] text-b9-muted">{c.totalVisits ?? 0} visits · {money(c.totalSpend ?? 0)}</p>
-                    </div>
+                    </button>
                   ))}
                 </div>
                 <div className="mt-2 flex justify-end">
-                  <Button
-                    size="sm"
-                    loading={merge.isPending}
-                    icon={<GitMerge className="h-3.5 w-3.5" />}
-                    onClick={() => merge.mutate({ primaryId: d.primary.id, secondaryId: d.secondary.id })}
-                  >
-                    Merge into {d.primary.fullName}
-                  </Button>
+                  {(() => {
+                    const keep = (keepChoice[pairKey(d, idx)] ?? 0) === 0 ? d.primary : d.secondary;
+                    const drop = (keepChoice[pairKey(d, idx)] ?? 0) === 0 ? d.secondary : d.primary;
+                    return (
+                      <Button
+                        size="sm"
+                        loading={merge.isPending}
+                        icon={<GitMerge className="h-3.5 w-3.5" />}
+                        onClick={() => merge.mutate({ primaryId: keep.id, secondaryId: drop.id })}
+                      >
+                        Merge into {keep.fullName}
+                      </Button>
+                    );
+                  })()}
                 </div>
               </div>
             ))}

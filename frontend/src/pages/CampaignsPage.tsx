@@ -9,7 +9,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
 import type { CampaignRecipient, CrmAutomation, CrmAutomationRun, CrmCampaign } from '@/types';
 import { PageHeader } from '@/components/AppLayout';
-import { Badge, Button, Card, EmptyState, Input, Modal, PageLoader, Select, StatCard, Tabs, Textarea } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, Input, LoadErrorCard, Modal, PageLoader, Select, StatCard, Tabs, Textarea } from '@/components/ui';
 import { fmtDateTime, money, num, smartLabel } from '@/lib/format';
 
 const SEGMENTS = ['NEW', 'REGULAR', 'FREQUENT', 'VIP', 'DORMANT'];
@@ -51,13 +51,19 @@ export function CampaignsPage() {
   const canCampaign = hasPermission('CRM_CAMPAIGN_MANAGE');
   const canAutomate = hasPermission('CRM_AUTOMATION_MANAGE');
 
-  const { data: overview, isLoading } = useQuery<CampaignOverview>({
+  const canView = hasPermission('CUSTOMER_VIEW');
+  const { data: overview, isLoading, isError: overviewError, error: overviewErrorObj, refetch: refetchOverview, isFetching: fetchingOverview } = useQuery<CampaignOverview>({
     queryKey: ['crm-campaigns'],
     queryFn: () => apiGet<CampaignOverview>('/crm/campaigns'),
+    // A role with campaign-manage but no customer-view would always get 403 here.
+    enabled: canView,
+    refetchInterval: (q) => (q.state.status === 'error' && (q.state.error as { status?: number } | null)?.status !== 403 ? 4000 : false),
   });
-  const { data: automations = [], isLoading: loadingAutomations } = useQuery<CrmAutomation[]>({
+  const { data: automations = [], isLoading: loadingAutomations, isError: automationsError, refetch: refetchAutomations, isFetching: fetchingAutomations } = useQuery<CrmAutomation[]>({
     queryKey: ['crm-automations'],
-    queryFn: () => apiGet<CrmAutomation[]>('/crm/automations').catch(() => [] as CrmAutomation[]),
+    queryFn: () => apiGet<CrmAutomation[]>('/crm/automations'),
+    enabled: canView,
+    refetchInterval: (q) => (q.state.status === 'error' && (q.state.error as { status?: number } | null)?.status !== 403 ? 4000 : false),
   });
   const { data: allRuns = [] } = useQuery<CrmAutomationRun[]>({
     queryKey: ['crm-automation-runs'],
@@ -226,6 +232,21 @@ export function CampaignsPage() {
       {tab === 'campaigns' &&
         (isLoading ? (
           <PageLoader />
+        ) : !canView ? (
+          <Card>
+            <EmptyState
+              title="Campaigns need customer-view access"
+              hint="Your role can manage campaigns but cannot read the guest list. Ask an admin for the Customer View permission."
+              icon={<Megaphone className="h-6 w-6" />}
+            />
+          </Card>
+        ) : !overview && overviewError ? (
+          <LoadErrorCard
+            title="Campaigns are taking a moment to load"
+            message={getErrorMessage(overviewErrorObj)}
+            retrying={fetchingOverview}
+            onRetry={() => refetchOverview()}
+          />
         ) : campaigns.length === 0 ? (
           <Card>
             <EmptyState title="No campaigns yet" hint="Build a consent-aware WhatsApp, Email or SMS campaign and send it to a guest segment." icon={<Megaphone className="h-6 w-6" />} />
@@ -298,6 +319,13 @@ export function CampaignsPage() {
       {tab === 'automations' &&
         (loadingAutomations ? (
           <PageLoader />
+        ) : automationsError && automations.length === 0 ? (
+          <LoadErrorCard
+            title="Automations are taking a moment to load"
+            message={getErrorMessage(automationsError)}
+            retrying={fetchingAutomations}
+            onRetry={() => refetchAutomations()}
+          />
         ) : automations.length === 0 ? (
           <Card>
             <EmptyState title="No automations yet" hint="Create birthday, anniversary or win-back journeys that run automatically each morning." icon={<Sparkles className="h-6 w-6" />} />
@@ -563,9 +591,10 @@ function CampaignBuilder({ campaign, onClose, onSaved }: { campaign: CrmCampaign
 function CampaignDetailModal({ id, onClose, canSend }: { id: number; onClose: () => void; canSend: boolean }) {
   const { success, error: toastError } = useUiStore();
   const queryClient = useQueryClient();
-  const { data, isLoading } = useQuery<CampaignDetail>({
+  const { data, isLoading, error, refetch, isFetching } = useQuery<CampaignDetail>({
     queryKey: ['crm-campaign-detail', id],
     queryFn: () => apiGet<CampaignDetail>(`/crm/campaigns/${id}`),
+    refetchInterval: (q) => (q.state.status === 'error' && (q.state.error as { status?: number } | null)?.status !== 403 ? 4000 : false),
   });
   const send = useMutation({
     mutationFn: () => apiPost(`/crm/campaigns/${id}/send`),
@@ -595,8 +624,15 @@ function CampaignDetailModal({ id, onClose, canSend }: { id: number; onClose: ()
         </>
       }
     >
-      {isLoading || !data ? (
+      {isLoading ? (
         <PageLoader />
+      ) : !data ? (
+        <LoadErrorCard
+          title="Campaign detail is taking a moment to load"
+          message={getErrorMessage(error)}
+          retrying={isFetching}
+          onRetry={() => refetch()}
+        />
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -606,10 +642,10 @@ function CampaignDetailModal({ id, onClose, canSend }: { id: number; onClose: ()
             {c!.vipOnly && <Badge status="VIP" />}
           </div>
           <div className="grid gap-3 sm:grid-cols-4">
-            <StatCard label="Audience" value={num(data.stats.total)} icon={<Users className="h-5 w-5" />} />
+            <StatCard label="Recipients" value={num(data.stats.total)} sub={`${num(data.audiencePreview.length)} matching now`} icon={<Users className="h-5 w-5" />} />
             <StatCard label="Sent" value={num(data.stats.sent)} icon={<Send className="h-5 w-5" />} accent="green" />
             <StatCard label="Failed" value={num(data.stats.failed)} icon={<XCircle className="h-5 w-5" />} accent="red" />
-            <StatCard label="Queued" value={num(data.stats.queued)} sub={`${c!.message.length} char message`} icon={<MessageCircle className="h-5 w-5" />} accent="blue" />
+            <StatCard label="Queued" value={num(data.stats.queued)} sub={`${(c!.message ?? '').length} char message`} icon={<MessageCircle className="h-5 w-5" />} accent="blue" />
           </div>
           <div>
             <p className="b9-eyebrow mb-2">Message</p>

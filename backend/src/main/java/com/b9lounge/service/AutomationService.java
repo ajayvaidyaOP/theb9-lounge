@@ -289,7 +289,9 @@ public class AutomationService {
                 case "WINBACK" -> {
                     int days = a.getDormantDays() != null && a.getDormantDays() > 0
                             ? a.getDormantDays() : settings.getInt("crm.winback_dormant_days", 60);
-                    if (c.getLastVisitAt() != null && c.getLastVisitAt().isBefore(LocalDateTime.now().minusDays(days))
+                    // Treat never-visited guests as dormant once their profile is older than the window.
+                    LocalDateTime lastActivity = c.getLastVisitAt() != null ? c.getLastVisitAt() : c.getCreatedAt();
+                    if (lastActivity != null && lastActivity.isBefore(LocalDateTime.now().minusDays(days))
                             && !Boolean.TRUE.equals(c.getIsVip())) out.add(c);
                 }
                 case "CUSTOM" -> out.add(c);
@@ -314,7 +316,13 @@ public class AutomationService {
     }
 
     private String runKey(CrmAutomation a, Customer c, LocalDate today) {
-        return a.getTriggerType() + ":" + a.getId() + ":" + c.getId() + ":" + today.getYear();
+        // BIRTHDAY / ANNIVERSARY are annual events → once per customer per year.
+        // WINBACK should re-fire for a guest who is still dormant in later periods,
+        // and CUSTOM triggers are manual → de-duplicate on the quarter (3-month windows).
+        boolean annual = "BIRTHDAY".equals(a.getTriggerType()) || "ANNIVERSARY".equals(a.getTriggerType());
+        String period = annual ? String.valueOf(today.getYear())
+                : today.getYear() + "Q" + ((today.getMonthValue() - 1) / 3 + 1);
+        return a.getTriggerType() + ":" + a.getId() + ":" + c.getId() + ":" + period;
     }
 
     private void awardPoints(Customer c, int points, String reason, String referenceType) {

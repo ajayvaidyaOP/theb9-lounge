@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import {
   BarChart3, Users, Crown, Star, TrendingUp, AlertTriangle, UserPlus, Moon, RefreshCw,
 } from 'lucide-react';
-import { apiGet } from '@/lib/api';
+import { apiGet, getErrorMessage } from '@/lib/api';
+import { useAuthStore } from '@/stores/authStore';
 import type { CrmAnalytics } from '@/types';
 import { PageHeader } from '@/components/AppLayout';
 import { Badge, Button, Card, EmptyState, PageLoader, StatCard } from '@/components/ui';
@@ -18,11 +19,15 @@ const SEGMENT_ORDER = ['VIP', 'FREQUENT', 'REGULAR', 'NEW', 'DORMANT'];
  */
 export function CrmAnalyticsPage() {
   const queryClient = useQueryClient();
-  const { data, isLoading, isError, refetch, isFetching } = useQuery<CrmAnalytics>({
+  const { hasPermission } = useAuthStore();
+  const canView = hasPermission('CUSTOMER_VIEW');
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery<CrmAnalytics>({
     queryKey: ['crm-analytics'],
     queryFn: () => apiGet<CrmAnalytics>('/crm/analytics'),
+    // Without CUSTOMER_VIEW the endpoint always answers 403 — don't hammer it.
+    enabled: canView,
     // Auto-heal transient failures while the error card is visible.
-    refetchInterval: (q) => (q.state.status === 'error' ? 4000 : false),
+    refetchInterval: (q) => (q.state.status === 'error' && (q.state.error as { status?: number } | null)?.status !== 403 ? 4000 : false),
   });
 
   const totalSegments = Object.values(data?.segmentDistribution ?? {}).reduce((s, n) => s + n, 0) || 1;
@@ -49,15 +54,21 @@ export function CrmAnalyticsPage() {
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-b9-warning/30 bg-b9-warning/10 text-b9-warning">
               <BarChart3 className="h-5 w-5" />
             </div>
-            <p className="text-sm font-semibold text-b9-ivory">Analytics is taking a moment to load</p>
-            <p className="mt-1 text-xs leading-relaxed text-b9-muted">
-              {isError ? 'The server may still be starting up. Retrying automatically.' : 'No analytics data available yet.'}
+            <p className="text-sm font-semibold text-b9-ivory">
+              {!canView ? 'Customer analytics needs customer-view access' : 'Analytics is taking a moment to load'}
             </p>
-            <div className="mt-4 flex justify-center">
-              <Button size="sm" variant="secondary" icon={<RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />} loading={isFetching} onClick={() => refetch()}>
-                Try again
-              </Button>
-            </div>
+            <p className="mt-1 text-xs leading-relaxed text-b9-muted">
+              {!canView
+                ? 'Your role can run CRM actions but cannot read customer profiles. Ask an admin for the Customer View permission.'
+                : isError ? getErrorMessage(error) : 'No analytics data available yet.'}
+            </p>
+            {canView && (
+              <div className="mt-4 flex justify-center">
+                <Button size="sm" variant="secondary" icon={<RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />} loading={isFetching} onClick={() => refetch()}>
+                  Try again
+                </Button>
+              </div>
+            )}
           </div>
         </Card>
       ) : (
@@ -113,7 +124,7 @@ export function CrmAnalyticsPage() {
                     ))}
                   </div>
                 )}
-                <p className="mt-3 text-[11px] text-b9-muted">Average visits per guest: {data.avgVisits.toFixed(1)}</p>
+                <p className="mt-3 text-[11px] text-b9-muted">Average visits per guest: {(data.avgVisits ?? 0).toFixed(1)}</p>
               </div>
             </Card>
           </div>
@@ -156,7 +167,9 @@ export function CrmAnalyticsPage() {
                         <td className="text-xs font-semibold text-b9-ivory">{money(c.clv ?? 0)}</td>
                         <td>
                           {c.churnRisk ? (
-                            <Badge status={c.churnRisk === 'HIGH' ? 'URGENT' : c.churnRisk === 'MEDIUM' ? 'WARNING' : 'RESOLVED'}>
+                            <Badge
+                              status={c.churnRisk === 'HIGH' ? 'URGENT' : c.churnRisk === 'MEDIUM' ? 'WARNING' : c.churnRisk === 'LOW' ? 'RESOLVED' : 'NEW'}
+                            >
                               {smartLabel(c.churnRisk)}
                             </Badge>
                           ) : (
@@ -174,7 +187,7 @@ export function CrmAnalyticsPage() {
           <div className="grid gap-3 sm:grid-cols-3">
             <StatCard label="New guests (30d)" value={num(data.newGuests30d)} icon={<UserPlus className="h-5 w-5" />} accent="blue" />
             <StatCard label="Dormant" value={num(data.dormant)} icon={<Moon className="h-5 w-5" />} accent="amber" />
-            <StatCard label="Avg visits / guest" value={data.avgVisits.toFixed(1)} icon={<Star className="h-5 w-5" />} accent="gold" />
+            <StatCard label="Avg visits / guest" value={(data.avgVisits ?? 0).toFixed(1)} icon={<Star className="h-5 w-5" />} accent="gold" />
           </div>
         </div>
       )}
