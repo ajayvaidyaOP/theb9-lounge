@@ -51,9 +51,12 @@ export function SettingsPage() {
   const [tab, setTab] = useState<Tab>('general');
   const canManage = hasPermission('SETTINGS_MANAGE');
 
-  const { data: settings = [], isLoading } = useQuery<RestaurantSetting[]>({
+  const { data: settings = [], isLoading, isError, error, refetch, isFetching } = useQuery<RestaurantSetting[]>({
     queryKey: ['settings'],
     queryFn: () => apiGet('/settings'),
+    // Keep polling while the screen is in its error state so a transient failure
+    // (e.g. API still booting) heals itself without a manual refresh.
+    refetchInterval: (q) => (q.state.status === 'error' ? 4000 : false),
   });
   const { data: taxes = [] } = useQuery<TaxCategory[]>({
     queryKey: ['tax-categories'],
@@ -103,6 +106,29 @@ export function SettingsPage() {
   }
 
   if (isLoading) return <PageLoader />;
+
+  // If settings exist, render them even when a background revalidation fails.
+  // Only show the full error card when we have nothing to display at all.
+  if (isError && settings.length === 0) {
+    return (
+      <>
+        <PageHeader eyebrow="Configuration" title="Settings" subtitle="Restaurant profile, billing rules, QR security and operational policy" />
+        <Card>
+          <div className="mx-auto max-w-md p-8 text-center">
+            <p className="text-sm font-semibold text-b9-ivory">Settings could not be loaded</p>
+            <p className="mt-1 text-xs leading-relaxed text-b9-muted">
+              {getErrorMessage(error) || 'The server may still be starting up. Retrying automatically.'}
+            </p>
+            <div className="mt-4 flex justify-center">
+              <Button size="sm" icon={<RefreshCw className="h-4 w-4" />} loading={isFetching} onClick={() => refetch()}>
+                Try again
+              </Button>
+            </div>
+          </div>
+        </Card>
+      </>
+    );
+  }
 
   return (
     <>

@@ -58,6 +58,20 @@ async function refreshAccessToken(): Promise<string | null> {
   }
 }
 
+/**
+ * Retry predicate for React Query: retry only transient failures (network blips,
+ * 5xx, 429) — never 4xx like 400/403/404 which will not succeed on a replay.
+ * Non-ApiError exceptions (bug in a queryFn) are retried once so a flaky render
+ * does not permanently strand the screen.
+ */
+export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
+  if (failureCount >= 2) return false;
+  if (error instanceof ApiError) {
+    return error.status === 0 || error.status >= 500 || error.status === 429;
+  }
+  return failureCount < 1;
+}
+
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError<ApiResponse<unknown>>) => {
@@ -85,10 +99,17 @@ api.interceptors.response.use(
       }
     }
 
-    const payload = error.response?.data;
+    const raw = error.response?.data as ApiResponse<unknown> | string | undefined;
+    const payload = raw && typeof raw === 'object' ? raw : undefined;
     const message =
       payload?.message ??
-      (status === 0 ? 'Network error — unable to reach the server. Please check your connection.' : 'Something went wrong.');
+      (status === 0
+        ? 'Network error — unable to reach the server. Please check your connection.'
+        : status === 429
+          ? 'Too many requests — please wait a moment and try again.'
+          : status >= 500
+            ? `The server is not responding correctly (${status}). It may be restarting — retrying automatically.`
+            : 'Something went wrong.');
     const code = payload?.errorCode ?? (status === 0 ? 'NETWORK_ERROR' : 'REQUEST_FAILED');
     return Promise.reject(new ApiError(message, code, status, payload?.data));
   },

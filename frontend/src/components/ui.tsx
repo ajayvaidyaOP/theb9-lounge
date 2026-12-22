@@ -3,7 +3,7 @@ import {
   SelectHTMLAttributes, TextareaHTMLAttributes,
 } from 'react';
 import { clsx } from 'clsx';
-import { Loader2, X, Inbox, ChevronDown } from 'lucide-react';
+import { Loader2, X, Inbox, ChevronDown, RefreshCw } from 'lucide-react';
 import { STATUS_COLORS, smartLabel } from '@/lib/format';
 
 // ---------------- Button ----------------
@@ -270,6 +270,48 @@ export function StatCard({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// ---------------- Load-failure recovery ----------------
+/**
+ * Shared error state for pages whose primary query failed and has no data to show yet.
+ * Polls nothing itself — callers pair this with `refetchInterval` on error so the
+ * screen heals on its own; the button gives the user an immediate retry too.
+ */
+export function LoadErrorCard({
+  title = 'Could not load this screen',
+  message,
+  retrying,
+  onRetry,
+}: {
+  title?: string;
+  message?: string;
+  retrying?: boolean;
+  onRetry?: () => void;
+}) {
+  return (
+    <div className="b9-card mx-auto max-w-xl p-8 text-center">
+      <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-b9-warning/30 bg-b9-warning/10 text-b9-warning">
+        <RefreshCw className={`h-5 w-5 ${retrying ? 'animate-spin' : ''}`} />
+      </div>
+      <p className="text-sm font-semibold text-b9-ivory">{title}</p>
+      <p className="mt-1 text-xs leading-relaxed text-b9-muted">
+        {message || 'The server may still be starting up. Retrying automatically — no need to refresh.'}
+      </p>
+      {onRetry && (
+        <div className="mt-5 flex justify-center">
+          <button
+            onClick={() => onRetry()}
+            disabled={retrying}
+            className="inline-flex h-9 items-center gap-2 rounded-lg bg-b9-gold-grad px-4 text-xs font-semibold text-b9-bg transition hover:brightness-110 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${retrying ? 'animate-spin' : ''}`} />
+            {retrying ? 'Retrying…' : 'Try again now'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

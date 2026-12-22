@@ -18,9 +18,11 @@ const SEGMENT_ORDER = ['VIP', 'FREQUENT', 'REGULAR', 'NEW', 'DORMANT'];
  */
 export function CrmAnalyticsPage() {
   const queryClient = useQueryClient();
-  const { data, isLoading, isError } = useQuery<CrmAnalytics>({
+  const { data, isLoading, isError, refetch, isFetching } = useQuery<CrmAnalytics>({
     queryKey: ['crm-analytics'],
     queryFn: () => apiGet<CrmAnalytics>('/crm/analytics'),
+    // Auto-heal transient failures while the error card is visible.
+    refetchInterval: (q) => (q.state.status === 'error' ? 4000 : false),
   });
 
   const totalSegments = Object.values(data?.segmentDistribution ?? {}).reduce((s, n) => s + n, 0) || 1;
@@ -41,9 +43,22 @@ export function CrmAnalyticsPage() {
 
       {isLoading ? (
         <PageLoader />
-      ) : isError || !data ? (
+      ) : !data ? (
         <Card>
-          <EmptyState title="Analytics unavailable" hint="Could not load customer analytics. Try refreshing." icon={<BarChart3 className="h-6 w-6" />} />
+          <div className="mx-auto max-w-md p-8 text-center">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-b9-warning/30 bg-b9-warning/10 text-b9-warning">
+              <BarChart3 className="h-5 w-5" />
+            </div>
+            <p className="text-sm font-semibold text-b9-ivory">Analytics is taking a moment to load</p>
+            <p className="mt-1 text-xs leading-relaxed text-b9-muted">
+              {isError ? 'The server may still be starting up. Retrying automatically.' : 'No analytics data available yet.'}
+            </p>
+            <div className="mt-4 flex justify-center">
+              <Button size="sm" variant="secondary" icon={<RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />} loading={isFetching} onClick={() => refetch()}>
+                Try again
+              </Button>
+            </div>
+          </div>
         </Card>
       ) : (
         <div className="space-y-4">

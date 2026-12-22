@@ -10,7 +10,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
 import type { OrderView, PageResponse } from '@/types';
 import { PageHeader } from '@/components/AppLayout';
-import { Badge, Button, Card, EmptyState, Input, Modal, PageLoader, Select, Textarea } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, Input, Modal, PageLoader, Select, Textarea, LoadErrorCard } from '@/components/ui';
 import { fmtDateTime, money, smartLabel, todayISO } from '@/lib/format';
 import { useEffect } from 'react';
 import { OrderBuilder } from '@/components/OrderBuilder';
@@ -45,8 +45,9 @@ export function OrdersPage() {
   const canCreate = hasPermission('ORDER_CREATE');
   const canBill = hasPermission('BILLING_MANAGE');
 
-  const { data, isLoading, isFetching, refetch } = useQuery<PageResponse<OrderView>>({
+  const { data, isLoading, isFetching, refetch, isError: ordersError } = useQuery<PageResponse<OrderView>>({
     queryKey: ['orders', status, date, q],
+    refetchInterval: (q) => (q.state.status === 'error' ? 4000 : false),
     queryFn: () =>
       apiGet('/orders', {
         page: 0,
@@ -179,6 +180,13 @@ export function OrdersPage() {
 
       {isLoading ? (
         <PageLoader />
+      ) : !data && ordersError ? (
+        <LoadErrorCard
+          title="Orders are taking a moment to load"
+          message={getErrorMessage(ordersError)}
+          retrying={isFetching}
+          onRetry={() => refetch()}
+        />
       ) : (
         <Card>
           {orders.length === 0 ? (

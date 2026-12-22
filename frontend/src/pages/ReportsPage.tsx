@@ -42,6 +42,8 @@ export function ReportsPage() {
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery<ReportTable>({
     queryKey: ['report', type, from, to],
     queryFn: () => apiGet(`/reports/${type}`, { from, to }),
+    // Keep polling while a report fails so it recovers on its own once the API is back.
+    refetchInterval: (q) => (q.state.status === 'error' ? 4000 : false),
   });
 
   async function exportAs(format: 'csv' | 'xlsx' | 'pdf') {
@@ -132,13 +134,22 @@ export function ReportsPage() {
 
           {isLoading ? (
             <PageLoader />
-          ) : isError ? (
-            <Card>
-              <EmptyState title="Could not load report" hint={getErrorMessage(error)} icon={<BarChart3 className="h-6 w-6" />} />
-            </Card>
           ) : !data ? (
             <Card>
-              <EmptyState title="No data" />
+              <div className="mx-auto max-w-md p-8 text-center">
+                <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-b9-warning/30 bg-b9-warning/10 text-b9-warning">
+                  <BarChart3 className="h-5 w-5" />
+                </div>
+                <p className="text-sm font-semibold text-b9-ivory">Report could not be loaded</p>
+                <p className="mt-1 text-xs leading-relaxed text-b9-muted">
+                  {isError ? getErrorMessage(error) || 'The server may still be starting up. Retrying automatically.' : 'No report data available.'}
+                </p>
+                <div className="mt-4 flex justify-center">
+                  <Button size="sm" variant="secondary" icon={<RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />} loading={isFetching} onClick={() => refetch()}>
+                    Try again
+                  </Button>
+                </div>
+              </div>
             </Card>
           ) : (
             <Card>

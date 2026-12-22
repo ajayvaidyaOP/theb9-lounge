@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
@@ -7,8 +7,9 @@ import {
 } from 'recharts';
 import {
   IndianRupee, ReceiptText, Table2, ChefHat, Users, Package, ShieldCheck, TrendingUp, CalendarRange, Star,
+  RefreshCw, WifiOff, AlertTriangle,
 } from 'lucide-react';
-import { apiGet } from '@/lib/api';
+import { apiGet, getErrorMessage } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import type { DashboardData } from '@/types';
 import { PageHeader } from '@/components/AppLayout';
@@ -68,25 +69,89 @@ export function DashboardPage() {
   const { user, hasPermission, hasAny } = useAuthStore();
   const range_ = useMemo(() => rangeDates(range), [range]);
 
-  const { data, isLoading, isError, refetch } = useQuery<DashboardData>({
+  const { data, isLoading, isError, error, refetch, isFetching, dataUpdatedAt } = useQuery<DashboardData>({
     queryKey: ['dashboard', range_],
     queryFn: () => apiGet('/dashboard', range_),
-    refetchInterval: 60000,
+    // A failed load is almost always transient (API restarting, network blip, rate limit),
+    // so retry quickly with backoff and keep polling in the background until data arrives.
+    retry: 2,
+    retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 5000),
+    refetchInterval: (query) => (query.state.status === 'error' ? 4000 : 60000),
+    refetchIntervalInBackground: true,
   });
 
   const canFinancials = hasPermission('REPORT_VIEW') || hasPermission('ANALYTICS_VIEW');
   const today = todayISO();
 
+  // While the error screen is up, retry automatically every few seconds and show a
+  // countdown so the user can see the dashboard is healing by itself.
+  const [retryIn, setRetryIn] = useState(5);
+  useEffect(() => {
+    if (!isError) {
+      setRetryIn(5);
+      return;
+    }
+    setRetryIn(5);
+    const tick = window.setInterval(() => setRetryIn((n) => (n <= 1 ? 0 : n - 1)), 1000);
+    return () => window.clearInterval(tick);
+  }, [isError, dataUpdatedAt]);
+
+  const rangePills = (
+    <div className="flex rounded-xl border border-b9-border bg-b9-surface p-1">
+      {RANGES.map((r) => (
+        <button
+          key={r.id}
+          onClick={() => setRange(r.id)}
+          className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+            range === r.id ? 'bg-b9-gold text-b9-bg' : 'text-b9-muted hover:text-b9-ivory'
+          }`}
+        >
+          {r.label}
+        </button>
+      ))}
+    </div>
+  );
+
   if (isLoading) return <PageLoader />;
 
-  if (isError || !data) {
+  // Never hide data we already have behind an error card: if a background refresh fails
+  // but we still hold a previous snapshot, keep showing it (with a subtle stale notice).
+  if (!data) {
+    const message = isError ? getErrorMessage(error) : '';
+    const looksOffline = /network|failed to fetch|unable to reach|timeout/i.test(message) || !navigator.onLine;
     return (
-      <div className="b9-card p-8 text-center">
-        <p className="text-sm text-b9-muted">Dashboard could not be loaded.</p>
-        <button onClick={() => refetch()} className="mt-3 text-xs text-b9-gold hover:underline">
-          Try again
-        </button>
-      </div>
+      <>
+        <PageHeader
+          eyebrow={user?.roleName ? `${user.roleName} overview` : 'Overview'}
+          title="Dashboard"
+          subtitle="Live snapshot of sales, floor operations and guest activity"
+          actions={rangePills}
+        />
+        <div className="b9-card mx-auto max-w-xl p-8 text-center">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-b9-warning/30 bg-b9-warning/10 text-b9-warning">
+            {looksOffline ? <WifiOff className="h-5 w-5" /> : <AlertTriangle className="h-5 w-5" />}
+          </div>
+          <p className="text-sm font-semibold text-b9-ivory">
+            {looksOffline ? 'Cannot reach the server' : 'Dashboard is taking a moment to load'}
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-b9-muted">
+            {message || 'The server may still be starting up. Retrying automatically — no need to refresh.'}
+          </p>
+          <div className="mt-5 flex items-center justify-center gap-2">
+            <button
+              onClick={() => refetch()}
+              disabled={isFetching}
+              className="inline-flex h-9 items-center gap-2 rounded-lg bg-b9-gold-grad px-4 text-xs font-semibold text-b9-bg transition hover:brightness-110 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? 'animate-spin' : ''}`} />
+              {isFetching ? 'Retrying…' : 'Try again now'}
+            </button>
+            <span className="text-[11px] text-b9-faint">
+              {isFetching ? 'Connecting…' : retryIn > 0 ? `Auto-retry in ${retryIn}s` : 'Retrying…'}
+            </span>
+          </div>
+        </div>
+      </>
     );
   }
 
@@ -99,21 +164,7 @@ export function DashboardPage() {
         eyebrow={user?.roleName ? `${user.roleName} overview` : 'Overview'}
         title="Dashboard"
         subtitle="Live snapshot of sales, floor operations and guest activity"
-        actions={
-          <div className="flex rounded-xl border border-b9-border bg-b9-surface p-1">
-            {RANGES.map((r) => (
-              <button
-                key={r.id}
-                onClick={() => setRange(r.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  range === r.id ? 'bg-b9-gold text-b9-bg' : 'text-b9-muted hover:text-b9-ivory'
-                }`}
-              >
-                {r.label}
-              </button>
-            ))}
-          </div>
-        }
+        actions={rangePills}
       />
 
       {/* Range chip */}
@@ -125,6 +176,12 @@ export function DashboardPage() {
         </span>
         <span className="text-b9-border">·</span>
         <span>Updated {new Date(data.generatedAt).toLocaleTimeString('en-IN')}</span>
+        {isError && (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-b9-warning/30 bg-b9-warning/10 px-2 py-0.5 text-[10px] font-medium text-b9-warning">
+            <span className="h-1.5 w-1.5 animate-b9-pulse-soft rounded-full bg-b9-warning" />
+            Reconnecting…
+          </span>
+        )}
       </div>
 
       {/* Financial KPIs */}
