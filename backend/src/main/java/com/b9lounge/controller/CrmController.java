@@ -44,13 +44,15 @@ public class CrmController {
     private final CrmService crmService;
     private final CampaignService campaignService;
     private final AutomationService automationService;
+    private final RestaurantTableRepository tableRepository;
 
     public CrmController(CustomerRepository customerRepository, CustomerVisitRepository visitRepository,
                          CustomerNoteRepository noteRepository,
                          LoyaltyAccountRepository loyaltyAccountRepository, LoyaltyTransactionRepository loyaltyTransactionRepository,
                          CustomerFeedbackRepository feedbackRepository, OrderRepository orderRepository,
                          SequenceService sequenceService, SettingsService settings, NotificationService notificationService,
-                         CrmService crmService, CampaignService campaignService, AutomationService automationService) {
+                         CrmService crmService, CampaignService campaignService, AutomationService automationService,
+                         RestaurantTableRepository tableRepository) {
         this.customerRepository = customerRepository;
         this.visitRepository = visitRepository;
         this.noteRepository = noteRepository;
@@ -64,6 +66,7 @@ public class CrmController {
         this.crmService = crmService;
         this.campaignService = campaignService;
         this.automationService = automationService;
+        this.tableRepository = tableRepository;
     }
 
     // =====================================================================
@@ -116,9 +119,44 @@ public class CrmController {
                                String notes, String segment, Boolean isVip) {
     }
 
+    private static final Set<String> CUSTOMER_SEGMENTS = Set.of("NEW", "REGULAR", "FREQUENT", "VIP", "DORMANT");
+
+    private void validateCustomerBody(CustomerBody body) {
+        if (body.fullName() == null || body.fullName().isBlank()) {
+            throw ApiException.badRequest("NAME_REQUIRED", "Customer name is required");
+        }
+        if (body.mobile() == null || !body.mobile().trim().matches("\\d{10,15}")) {
+            throw ApiException.badRequest("INVALID_MOBILE", "Enter a valid mobile number (10-15 digits)");
+        }
+        if (body.email() != null && !body.email().isBlank() && !body.email().trim().matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$")) {
+            throw ApiException.badRequest("INVALID_EMAIL", "Enter a valid email address");
+        }
+        if (body.segment() != null && !body.segment().isBlank()
+                && !CUSTOMER_SEGMENTS.contains(body.segment().trim().toUpperCase())) {
+            throw ApiException.badRequest("INVALID_SEGMENT", "Segment must be NEW, REGULAR, FREQUENT, VIP or DORMANT");
+        }
+        // Date of birth must be in the past and not absurdly old; anniversary can be past or upcoming.
+        if (body.dateOfBirth() != null && !body.dateOfBirth().isBlank()) {
+            LocalDate dob = parseDateOrThrow(body.dateOfBirth(), "Date of birth");
+            if (dob.isAfter(LocalDate.now())) {
+                throw ApiException.badRequest("INVALID_DOB", "Date of birth cannot be in the future");
+            }
+            if (dob.isBefore(LocalDate.now().minusYears(120))) {
+                throw ApiException.badRequest("INVALID_DOB", "Date of birth looks too far in the past");
+            }
+        }
+        if (body.anniversaryDate() != null && !body.anniversaryDate().isBlank()) {
+            LocalDate anniv = parseDateOrThrow(body.anniversaryDate(), "Anniversary date");
+            if (anniv.isBefore(LocalDate.now().minusYears(120))) {
+                throw ApiException.badRequest("INVALID_ANNIVERSARY", "Anniversary date looks too far in the past");
+            }
+        }
+    }
+
     @PostMapping("/customers")
     @PreAuthorize("hasAuthority('PERM_CUSTOMER_MANAGE')")
     public ApiResponse<Customer> createCustomer(@Valid @RequestBody CustomerBody body) {
+        validateCustomerBody(body);
         if (customerRepository.existsByMobile(body.mobile().trim())) {
             throw ApiException.conflict("MOBILE_EXISTS", "A customer with this mobile number already exists");
         }
@@ -132,8 +170,9 @@ public class CrmController {
         applyCustomer(c, body);
         c.setTotalVisits(0);
         c.setTotalSpend(BigDecimal.ZERO);
-        c.setSegment(body.segment() != null ? body.segment().toUpperCase() : "NEW");
+        c.setSegment(body.segment() != null && !body.segment().isBlank() ? body.segment().trim().toUpperCase() : "NEW");
         if (body.isVip() != null) c.setIsVip(body.isVip());
+        if (Boolean.TRUE.equals(c.getIsVip())) c.setSegment("VIP");
         c = customerRepository.save(c);
         LoyaltyAccount account = new LoyaltyAccount();
         account.setCustomerId(c.getId());
@@ -150,14 +189,18 @@ public class CrmController {
     @PreAuthorize("hasAuthority('PERM_CUSTOMER_MANAGE')")
     public ApiResponse<Customer> updateCustomer(@PathVariable Long id, @RequestBody CustomerBody body) {
         Customer c = customerRepository.findById(id).orElseThrow(() -> ApiException.notFound("CUSTOMER_NOT_FOUND", "Customer not found"));
+        validateCustomerBody(body);
         if (body.mobile() != null && !body.mobile().trim().equals(c.getMobile())) {
             if (customerRepository.existsByMobile(body.mobile().trim())) {
                 throw ApiException.conflict("MOBILE_EXISTS", "Another customer already uses this mobile number");
             }
         }
         applyCustomer(c, body);
-        if (body.segment() != null) c.setSegment(body.segment().toUpperCase());
+        if (body.segment() != null && !body.segment().isBlank()) c.setSegment(body.segment().trim().toUpperCase());
         if (body.isVip() != null) c.setIsVip(body.isVip());
+        // Keep segment consistent with the VIP flag so lists and campaigns never disagree.
+        if (Boolean.TRUE.equals(c.getIsVip())) c.setSegment("VIP");
+        else if ("VIP".equals(c.getSegment())) c.setSegment("REGULAR");
         return ApiResponse.ok("Customer updated", customerRepository.save(c));
     }
 
@@ -178,7 +221,7 @@ public class CrmController {
             }
             c.setMobile(mobile);
         }
-        if (b.email() != null) c.setEmail(b.email());
+        if (b.email() != null) c.setEmail(b.email().isBlank() ? null : b.email().trim());
         if (b.gender() != null) c.setGender(b.gender());
         if (b.dateOfBirth() != null && !b.dateOfBirth().isBlank()) c.setDateOfBirth(parseDateOrThrow(b.dateOfBirth(), "Date of birth"));
         if (b.anniversaryDate() != null && !b.anniversaryDate().isBlank()) c.setAnniversaryDate(parseDateOrThrow(b.anniversaryDate(), "Anniversary date"));
@@ -274,13 +317,14 @@ public class CrmController {
         List<LoyaltyAccount> accounts = loyaltyAccountRepository.findAll();
         List<Map<String, Object>> list = new ArrayList<>();
         for (LoyaltyAccount a : accounts) {
+            Customer owner = a.getCustomerId() == null ? null : customerRepository.findById(a.getCustomerId()).orElse(null);
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", a.getId());
             m.put("customerId", a.getCustomerId());
-            m.put("customerName", customerRepository.findById(a.getCustomerId()).map(Customer::getFullName).orElse("—"));
-            m.put("mobile", customerRepository.findById(a.getCustomerId()).map(Customer::getMobile).orElse(""));
-            m.put("pointsBalance", a.getPointsBalance());
-            m.put("lifetimePoints", a.getLifetimePoints());
+            m.put("customerName", owner != null ? owner.getFullName() : "—");
+            m.put("mobile", owner != null ? owner.getMobile() : "");
+            m.put("pointsBalance", a.getPointsBalance() == null ? 0 : a.getPointsBalance());
+            m.put("lifetimePoints", a.getLifetimePoints() == null ? 0 : a.getLifetimePoints());
             m.put("tier", a.getTier());
             m.put("membershipPlan", a.getMembershipPlan());
             m.put("isActive", a.getIsActive());
@@ -363,8 +407,20 @@ public class CrmController {
         if (body.orderId() != null) {
             orderRepository.findById(body.orderId()).ifPresent(o -> {
                 fb.setOrderNumber(o.getOrderNumber());
-                fb.setTableId(o.getTableId());
+                if (o.getTableId() != null) fb.setTableId(o.getTableId());
+                if (fb.getCustomerId() == null && o.getCustomerId() != null) {
+                    fb.setCustomerId(o.getCustomerId());
+                    customerRepository.findById(o.getCustomerId()).ifPresent(cu -> {
+                        if (fb.getCustomerName() == null || fb.getCustomerName().isBlank()) fb.setCustomerName(cu.getFullName());
+                    });
+                }
             });
+        }
+        // Resolve the human-readable table number so the Feedback screen shows "Table T04"
+        // instead of a bare id (the column existed but was never populated on submit).
+        if (fb.getTableId() != null) {
+            tableRepository.findById(fb.getTableId())
+                    .ifPresent(t -> fb.setTableNumber(t.getTableNumber()));
         }
         final CustomerFeedback saved = feedbackRepository.save(fb);
         if (Boolean.TRUE.equals(saved.getIsComplaint())) {
@@ -404,7 +460,13 @@ public class CrmController {
             throw ApiException.badRequest("INVALID_STATUS", "Unsupported feedback status");
         }
         fb.setStatus(status);
-        if (body.get("internalNotes") != null) fb.setInternalNotes(body.get("internalNotes"));
+        if (body.get("internalNotes") != null) {
+            String notes = body.get("internalNotes");
+            if (notes.length() > 2000) {
+                throw ApiException.badRequest("NOTES_TOO_LONG", "Internal notes must be 2000 characters or fewer");
+            }
+            fb.setInternalNotes(notes);
+        }
         if (Set.of("RESOLVED", "DISMISSED").contains(status)) {
             fb.setResolvedBy(CurrentUser.id());
             fb.setResolvedAt(LocalDateTime.now());
@@ -418,7 +480,11 @@ public class CrmController {
     private CustomerFeedback buildFeedback(FeedbackBody b, String customerName) {
         CustomerFeedback fb = new CustomerFeedback();
         fb.setCustomerId(b.customerId());
-        fb.setCustomerName(b.customerName() != null && !b.customerName().isBlank() ? b.customerName() : customerName);
+        String resolvedName = b.customerName() != null && !b.customerName().isBlank() ? b.customerName().trim() : customerName;
+        if ((resolvedName == null || resolvedName.isBlank()) && b.customerId() != null) {
+            resolvedName = customerRepository.findById(b.customerId()).map(Customer::getFullName).orElse(null);
+        }
+        fb.setCustomerName(resolvedName);
         fb.setTableId(b.tableId());
         fb.setOrderId(b.orderId());
         fb.setOverallRating(b.overallRating() == null ? 5 : b.overallRating());
@@ -426,7 +492,8 @@ public class CrmController {
         fb.setServiceRating(b.serviceRating());
         fb.setAmbienceRating(b.ambienceRating());
         fb.setFeedbackMessage(b.feedbackMessage());
-        fb.setIsComplaint(Boolean.TRUE.equals(b.isComplaint()));
+        // A 1-2 star rating without an explicit complaint flag is still a complaint.
+        fb.setIsComplaint(Boolean.TRUE.equals(b.isComplaint()) || fb.getOverallRating() <= 2);
         fb.setStatus("OPEN");
         return fb;
     }

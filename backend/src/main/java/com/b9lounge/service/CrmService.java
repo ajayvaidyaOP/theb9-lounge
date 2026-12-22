@@ -139,8 +139,13 @@ public class CrmService {
         int changed = 0;
         for (Customer c : customerRepository.findAll()) {
             String before = c.getSegment();
-            String after = recalcSegment(c);
-            if (!Objects.equals(before, after)) {
+            // A VIP flag always wins over a stale stored segment.
+            if (Boolean.TRUE.equals(c.getIsVip())) {
+                c.setSegment("VIP");
+            } else {
+                recalcSegment(c);
+            }
+            if (!Objects.equals(before, c.getSegment())) {
                 customerRepository.save(c);
                 changed++;
             }
@@ -440,6 +445,7 @@ public class CrmService {
         if (primary.getDateOfBirth() == null) primary.setDateOfBirth(secondary.getDateOfBirth());
         if (primary.getAnniversaryDate() == null) primary.setAnniversaryDate(secondary.getAnniversaryDate());
         if (primary.getEmail() == null || primary.getEmail().isBlank()) primary.setEmail(secondary.getEmail());
+        if (primary.getMobile() == null || primary.getMobile().isBlank()) primary.setMobile(secondary.getMobile());
         if (secondary.getNotes() != null && !secondary.getNotes().isBlank()) {
             String base = primary.getNotes() == null ? "" : primary.getNotes();
             String merged = base.isBlank() ? secondary.getNotes() : base + "\n" + secondary.getNotes();

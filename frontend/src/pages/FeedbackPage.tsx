@@ -7,7 +7,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
 import type { CustomerFeedback, PageResponse } from '@/types';
 import { PageHeader } from '@/components/AppLayout';
-import { Badge, Button, Card, EmptyState, Modal, PageLoader, Select, StatCard, Textarea } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, LoadErrorCard, Modal, PageLoader, Select, StatCard, Textarea } from '@/components/ui';
 import { fmtDateTime } from '@/lib/format';
 
 export function FeedbackPage() {
@@ -20,7 +20,7 @@ export function FeedbackPage() {
 
   const canManage = hasPermission('FEEDBACK_MANAGE');
 
-  const { data: page, isLoading } = useQuery<PageResponse<CustomerFeedback>>({
+  const { data: page, isLoading, isError, refetch, isFetching } = useQuery<PageResponse<CustomerFeedback>>({
     queryKey: ['feedback', status, complaintsOnly],
     queryFn: () =>
       apiGet('/feedback', {
@@ -29,6 +29,7 @@ export function FeedbackPage() {
         ...(status ? { status } : {}),
         ...(complaintsOnly ? { complaintsOnly: true } : {}),
       }),
+    refetchInterval: (q) => (q.state.status === 'error' ? 4000 : false),
   });
 
   const feedback = page?.content ?? [];
@@ -89,6 +90,13 @@ export function FeedbackPage() {
 
       {isLoading ? (
         <PageLoader />
+      ) : !page && isError ? (
+        <LoadErrorCard
+          title="Feedback is taking a moment to load"
+          message={getErrorMessage(isError)}
+          retrying={isFetching}
+          onRetry={() => refetch()}
+        />
       ) : feedback.length === 0 ? (
         <Card>
           <EmptyState title="No feedback yet" hint="Guest feedback collected via QR or staff entry appears here." icon={<MessageSquareHeart className="h-6 w-6" />} />
@@ -178,7 +186,9 @@ function RespondModal({
   onClose: () => void;
   onRespond: (status: string, notes?: string) => void;
 }) {
-  const [newStatus, setNewStatus] = useState(feedback.status);
+  const [newStatus, setNewStatus] = useState(
+    ['OPEN', 'IN_REVIEW', 'RESOLVED', 'DISMISSED'].includes(feedback.status) ? feedback.status : 'OPEN',
+  );
   const [notes, setNotes] = useState(feedback.internalNotes ?? '');
   return (
     <Modal
