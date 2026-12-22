@@ -16,8 +16,8 @@ import { useEffect } from 'react';
 const STATUS_DOT: Record<string, string> = {
   AVAILABLE: 'bg-b9-success',
   OCCUPIED: 'bg-b9-warning',
-  BILLING: 'bg-fuchsia-400',
-  RESERVED: 'bg-blue-400',
+  BILLING: 'bg-b9-rose',
+  RESERVED: 'bg-b9-info',
   MERGED: 'bg-b9-muted',
 };
 
@@ -165,7 +165,7 @@ export function TablesPage() {
           {[
             ['Available', 'bg-b9-success'],
             ['Occupied', 'bg-b9-warning'],
-            ['Billing', 'bg-fuchsia-400'],
+            ['Billing', 'bg-b9-rose'],
           ].map(([label, color]) => (
             <span key={label} className="flex items-center gap-1.5">
               <span className={clsx('h-2 w-2 rounded-full', color)} /> {label}
@@ -184,7 +184,7 @@ export function TablesPage() {
               'b9-card group relative overflow-hidden p-4 text-left transition hover:border-b9-gold/50',
               t.status === 'AVAILABLE' && 'border-b9-success/25',
               t.status === 'OCCUPIED' && 'border-b9-warning/30',
-              t.status === 'BILLING' && 'border-fuchsia-400/40',
+              t.status === 'BILLING' && 'border-b9-rose/50',
             )}
           >
             <div className="flex items-start justify-between">

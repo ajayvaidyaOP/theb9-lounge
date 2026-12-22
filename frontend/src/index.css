@@ -2,70 +2,252 @@
 @tailwind components;
 @tailwind utilities;
 
+/* =====================================================================
+   THE B9 LOUNGE — global design tokens ("Midnight Brass")
+   ===================================================================== */
 @layer base {
   :root {
     color-scheme: dark;
+
+    /* Raw palette (kept in sync with tailwind.config.js) */
+    --b9-bg: #0e1014;
+    --b9-bg-deep: #090a0d;
+    --b9-surface: #16191f;
+    --b9-surface-2: #1e222a;
+    --b9-surface-3: #272c36;
+    --b9-border: #2f3542;
+    --b9-border-soft: #232833;
+    --b9-ivory: #f5efe3;
+    --b9-muted: #9ba1ae;
+    --b9-faint: #6b7280;
+    --b9-gold: #d4a35f;
+    --b9-gold-soft: #e8c48a;
+    --b9-gold-deep: #a97a3c;
+    --b9-success: #46b389;
+    --b9-warning: #e0a34a;
+    --b9-error: #e26d6d;
+    --b9-info: #6fa8dc;
+    --b9-violet: #9a86e0;
+    --b9-teal: #57b6ac;
+    --b9-rose: #d97b9b;
+
+    --b9-ring: 0 0 0 2px rgba(212, 163, 95, 0.35);
   }
+
   html,
   body,
   #root {
     height: 100%;
   }
-  body {
-    @apply bg-b9-bg text-b9-ivory font-sans;
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+
+  html {
+    -webkit-tap-highlight-color: transparent;
+    text-rendering: optimizeLegibility;
   }
+
+  body {
+    @apply bg-b9-bg text-b9-ivory font-sans antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    background-image:
+      radial-gradient(1100px 620px at 78% -12%, rgba(212, 163, 95, 0.07), transparent 60%),
+      radial-gradient(900px 520px at 0% 100%, rgba(42, 59, 51, 0.35), transparent 62%);
+    background-attachment: fixed;
+  }
+
   ::selection {
     @apply bg-b9-gold/30 text-b9-ivory;
   }
+
+  :focus-visible {
+    outline: 2px solid rgba(212, 163, 95, 0.65);
+    outline-offset: 2px;
+  }
+
   *::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 9px;
+    height: 9px;
   }
   *::-webkit-scrollbar-track {
     background: transparent;
   }
   *::-webkit-scrollbar-thumb {
-    background: #33383f;
-    border-radius: 8px;
+    background: #2b313d;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    border-radius: 999px;
   }
   *::-webkit-scrollbar-thumb:hover {
-    background: #454b54;
+    background: #3b4352;
+    border: 2px solid transparent;
+    background-clip: padding-box;
   }
+
   input[type='number']::-webkit-outer-spin-button,
   input[type='number']::-webkit-inner-spin-button {
     -webkit-appearance: none;
     margin: 0;
   }
+
+  input[type='date']::-webkit-calendar-picker-indicator,
+  input[type='time']::-webkit-calendar-picker-indicator {
+    filter: invert(0.75);
+    opacity: 0.75;
+    cursor: pointer;
+  }
 }
 
 @layer components {
+  /* ---- Cards ---- */
   .b9-card {
-    @apply rounded-xl border border-b9-border bg-b9-surface shadow-card;
+    @apply relative rounded-xl border border-b9-border/80 bg-b9-surface shadow-card;
   }
+  .b9-card::before {
+    content: '';
+    @apply pointer-events-none absolute inset-x-0 top-0 h-px rounded-t-xl;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.07), transparent);
+  }
+  .b9-card-hover {
+    @apply transition duration-200 ease-b9-out hover:-translate-y-px hover:border-b9-gold/40 hover:shadow-cardHover;
+  }
+
+  /* ---- Inputs ---- */
   .b9-input {
-    @apply w-full rounded-lg border border-b9-border bg-b9-bg px-3 py-2 text-sm text-b9-ivory placeholder:text-b9-muted/60 outline-none transition focus:border-b9-gold focus:ring-2 focus:ring-b9-gold/20 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply w-full rounded-lg border border-b9-border bg-b9-bg/80 px-3 py-2 text-sm text-b9-ivory placeholder:text-b9-faint outline-none transition duration-150
+      hover:border-b9-border/90
+      focus:border-b9-gold/70 focus:bg-b9-bg focus:ring-2 focus:ring-b9-gold/20
+      disabled:cursor-not-allowed disabled:opacity-55;
   }
+  .b9-input.b9-input-error {
+    @apply border-b9-error/70 focus:border-b9-error focus:ring-b9-error/25;
+  }
+
+  /* Raw <select class="b9-input"> elements get the same custom chevron as the Select component */
+  select.b9-input {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 2.25rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239BA1AE' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.65rem center;
+    background-size: 1rem 1rem;
+  }
+
   .b9-label {
-    @apply mb-1.5 block text-xs font-medium uppercase tracking-wider text-b9-muted;
+    @apply mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.09em] text-b9-muted;
   }
+
   .b9-eyebrow {
     @apply text-[11px] font-semibold uppercase tracking-[0.18em] text-b9-gold;
   }
+
+  /* ---- Tables ---- */
   .b9-table {
     @apply w-full text-left text-sm;
   }
   .b9-table thead th {
-    @apply border-b border-b9-border px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-b9-muted;
+    @apply sticky top-0 z-[1] border-b border-b9-border bg-b9-surface/95 px-3 py-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-b9-muted backdrop-blur;
   }
   .b9-table tbody td {
-    @apply border-b border-b9-border/60 px-3 py-2.5 align-middle text-sm;
+    @apply border-b border-b9-borderSoft px-3 py-2.5 align-middle text-sm text-b9-ivory/90;
+  }
+  .b9-table tbody tr {
+    @apply transition-colors duration-100;
   }
   .b9-table tbody tr:hover {
-    @apply bg-b9-surface2/50;
+    @apply bg-b9-surface2/60;
   }
+  .b9-table tbody tr:last-child td {
+    @apply border-b-0;
+  }
+
+  /* ---- Skeleton ---- */
   .skeleton {
-    @apply animate-pulse rounded-md bg-b9-surface2;
+    @apply relative overflow-hidden rounded-md bg-b9-surface2;
+    background-image: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 255, 255, 0.055) 40%,
+      rgba(255, 255, 255, 0.055) 60%,
+      rgba(255, 255, 255, 0) 100%
+    );
+    background-size: 480px 100%;
+    background-repeat: no-repeat;
+    animation: b9-shimmer 1.4s linear infinite;
+  }
+
+  /* ---- Misc helpers ---- */
+  .b9-divider {
+    @apply h-px w-full bg-gradient-to-r from-transparent via-b9-border to-transparent;
+  }
+  .b9-glass {
+    @apply border border-b9-border/70 bg-b9-surface/80 backdrop-blur-xl;
+  }
+  .b9-gold-text {
+    background: linear-gradient(135deg, #f0d3a0 0%, #d4a35f 55%, #b98a47 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .b9-focus-ring {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-b9-gold/45 focus-visible:ring-offset-2 focus-visible:ring-offset-b9-bg;
+  }
+}
+
+/* Keyframes are declared here as well so plain-CSS animations (e.g. the
+   shimmer skeleton) work even when the matching Tailwind utilities are unused. */
+@keyframes b9-shimmer {
+  0% {
+    background-position: -480px 0;
+  }
+  100% {
+    background-position: 480px 0;
+  }
+}
+@keyframes b9-fade-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes b9-rise-in {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes b9-toast-in {
+  0% {
+    opacity: 0;
+    transform: translateX(16px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+@keyframes b9-slide-down {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes b9-pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
   }
 }
 
@@ -90,5 +272,17 @@
   }
   .no-print {
     display: none !important;
+  }
+}
+
+/* Accessibility: respect reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
   }
 }

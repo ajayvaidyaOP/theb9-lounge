@@ -15,7 +15,38 @@ import { PageHeader } from '@/components/AppLayout';
 import { Card, PageLoader, StatCard, EmptyState } from '@/components/ui';
 import { money, num, todayISO, dateISO } from '@/lib/format';
 
-const MIX_COLORS = ['#C49A56', '#3D9B75', '#D69B42', '#8B7BD8', '#D45B5B', '#4A9EBF'];
+// Chart palette is mirrored from the "Midnight Brass" tokens in tailwind.config.js
+// (kept in JS because Recharts needs raw colour values, not class names).
+const VIZ = {
+  gold: '#D4A35F',
+  goldSoft: '#E8C48A',
+  success: '#46B389',
+  warning: '#E0A34A',
+  error: '#E26D6D',
+  info: '#6FA8DC',
+  violet: '#9A86E0',
+  teal: '#57B6AC',
+  rose: '#D97B9B',
+  surface: '#16191F',
+  surfaceBorder: '#2F3542',
+  grid: '#242A35',
+  tick: '#9BA1AE',
+  ivory: '#F5EFE3',
+} as const;
+
+const MIX_COLORS = [VIZ.gold, VIZ.teal, VIZ.info, VIZ.violet, VIZ.rose, VIZ.success];
+
+const CHART_TOOLTIP = {
+  contentStyle: {
+    background: '#1B1F27',
+    border: '1px solid #2F3542',
+    borderRadius: 12,
+    fontSize: 12,
+    boxShadow: '0 12px 32px -8px rgba(0,0,0,0.7)',
+  },
+  labelStyle: { color: VIZ.ivory, fontWeight: 600 },
+  itemStyle: { color: VIZ.tick },
+};
 
 const RANGES = [
   { id: 'today', label: 'Today' },
@@ -172,19 +203,18 @@ export function DashboardPage() {
                   <AreaChart data={data.salesTrend} margin={{ top: 6, right: 10, bottom: 0, left: -12 }}>
                     <defs>
                       <linearGradient id="salesFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#C49A56" stopOpacity={0.45} />
-                        <stop offset="100%" stopColor="#C49A56" stopOpacity={0.02} />
+                        <stop offset="0%" stopColor={VIZ.gold} stopOpacity={0.5} />
+                        <stop offset="100%" stopColor={VIZ.gold} stopOpacity={0.02} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid stroke="#33383F" strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="date" tick={{ fill: '#A6A6A6', fontSize: 11 }} tickFormatter={(d) => String(d).slice(5)} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fill: '#A6A6A6', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${(Number(v) / 1000).toFixed(0)}k`} />
+                    <CartesianGrid stroke={VIZ.grid} strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="date" tick={{ fill: VIZ.tick, fontSize: 11 }} tickFormatter={(d) => String(d).slice(5)} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fill: VIZ.tick, fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${(Number(v) / 1000).toFixed(0)}k`} />
                     <Tooltip
-                      contentStyle={{ background: '#202329', border: '1px solid #33383F', borderRadius: 10, fontSize: 12 }}
-                      labelStyle={{ color: '#F0E8DA' }}
+                      {...CHART_TOOLTIP}
                       formatter={(v: number, name: string) => [name === 'sales' ? money(v) : v, name === 'sales' ? 'Sales' : 'Orders']}
                     />
-                    <Area type="monotone" dataKey="sales" stroke="#C49A56" strokeWidth={2} fill="url(#salesFill)" />
+                    <Area type="monotone" dataKey="sales" stroke={VIZ.gold} strokeWidth={2.2} fill="url(#salesFill)" activeDot={{ r: 4, fill: VIZ.goldSoft, stroke: VIZ.surface, strokeWidth: 2 }} dot={{ r: 3, fill: VIZ.gold, strokeWidth: 0 }} />
                   </AreaChart>
                 </ResponsiveContainer>
               ) : (
@@ -198,13 +228,13 @@ export function DashboardPage() {
               {(data.paymentMix ?? []).length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie data={data.paymentMix} dataKey="amount" nameKey="mode" innerRadius={54} outerRadius={86} paddingAngle={3} stroke="none">
+                    <Pie data={data.paymentMix} dataKey="amount" nameKey="mode" innerRadius={54} outerRadius={86} paddingAngle={3} stroke={VIZ.surface} strokeWidth={2}>
                       {data.paymentMix.map((_, i) => (
                         <Cell key={i} fill={MIX_COLORS[i % MIX_COLORS.length]} />
                       ))}
                     </Pie>
                     <Tooltip
-                      contentStyle={{ background: '#202329', border: '1px solid #33383F', borderRadius: 10, fontSize: 12 }}
+                      {...CHART_TOOLTIP}
                       formatter={(v: number, n: string) => [money(v), String(n).replace(/_/g, ' ')]}
                     />
                   </PieChart>
@@ -235,14 +265,14 @@ export function DashboardPage() {
               {(data.bestSellers ?? []).length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data.bestSellers.slice(0, 8)} margin={{ top: 6, right: 10, bottom: 0, left: -6 }} layout="vertical">
-                    <CartesianGrid stroke="#33383F" strokeDasharray="3 3" horizontal={false} />
-                    <XAxis type="number" tick={{ fill: '#A6A6A6', fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis type="category" dataKey="name" width={130} tick={{ fill: '#F0E8DA', fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <CartesianGrid stroke={VIZ.grid} strokeDasharray="3 3" horizontal={false} />
+                    <XAxis type="number" tick={{ fill: VIZ.tick, fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <YAxis type="category" dataKey="name" width={130} tick={{ fill: VIZ.ivory, fontSize: 11 }} axisLine={false} tickLine={false} />
                     <Tooltip
-                      contentStyle={{ background: '#202329', border: '1px solid #33383F', borderRadius: 10, fontSize: 12 }}
+                      {...CHART_TOOLTIP}
                       formatter={(v: number) => [money(v), 'Revenue']}
                     />
-                    <Bar dataKey="revenue" fill="#C49A56" radius={[0, 6, 6, 0]} barSize={14} />
+                    <Bar dataKey="revenue" fill={VIZ.gold} radius={[0, 6, 6, 0]} barSize={14} />
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
@@ -284,12 +314,12 @@ export function DashboardPage() {
           <Card title="Quick Actions">
             <div className="grid grid-cols-2 gap-2 p-4">
               {[
-                { to: '/tables', label: 'Floor Plan', perms: ['FLOOR_VIEW'] },
-                { to: '/orders', label: 'Orders', perms: ['ORDER_VIEW', 'ORDER_CREATE'] },
-                { to: '/reservations', label: 'New Booking', perms: ['RESERVATION_VIEW'] },
-                { to: '/billing', label: 'Billing', perms: ['BILLING_MANAGE', 'PAYMENT_MANAGE'] },
-                { to: '/qr-codes', label: 'QR Codes', perms: ['QR_MANAGE'] },
-                { to: '/reports', label: 'Reports', perms: ['REPORT_VIEW', 'ANALYTICS_VIEW'] },
+                { to: '/tables', label: 'Floor Plan', icon: <Table2 className="h-4 w-4" />, perms: ['FLOOR_VIEW'] },
+                { to: '/orders', label: 'Orders', icon: <ReceiptText className="h-4 w-4" />, perms: ['ORDER_VIEW', 'ORDER_CREATE'] },
+                { to: '/reservations', label: 'New Booking', icon: <CalendarRange className="h-4 w-4" />, perms: ['RESERVATION_VIEW'] },
+                { to: '/billing', label: 'Billing', icon: <IndianRupee className="h-4 w-4" />, perms: ['BILLING_MANAGE', 'PAYMENT_MANAGE'] },
+                { to: '/qr-codes', label: 'QR Codes', icon: <Star className="h-4 w-4" />, perms: ['QR_MANAGE'] },
+                { to: '/reports', label: 'Reports', icon: <TrendingUp className="h-4 w-4" />, perms: ['REPORT_VIEW', 'ANALYTICS_VIEW'] },
               ]
                 // Only show shortcuts the signed-in role can actually open — otherwise the
                 // button leads straight to the "You don't have permission" screen.
@@ -298,9 +328,12 @@ export function DashboardPage() {
                   <Link
                     key={q.to + q.label}
                     to={q.to}
-                    className="rounded-lg border border-b9-border bg-b9-surface2/50 px-3 py-2 text-center text-xs font-medium text-b9-ivory transition hover:border-b9-gold/50 hover:text-b9-gold"
+                    className="group flex items-center gap-2.5 rounded-xl border border-b9-border/80 bg-b9-surface2/50 px-3 py-2.5 text-xs font-medium text-b9-ivory transition duration-150 hover:-translate-y-px hover:border-b9-gold/45 hover:bg-b9-gold/[0.06] hover:text-b9-gold"
                   >
-                    {q.label}
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-b9-bg/70 text-b9-gold transition group-hover:bg-b9-gold/15">
+                      {q.icon}
+                    </span>
+                    <span className="truncate">{q.label}</span>
                   </Link>
                 ))}
             </div>

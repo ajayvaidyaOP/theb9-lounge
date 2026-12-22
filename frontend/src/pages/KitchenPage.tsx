@@ -104,7 +104,7 @@ export function KitchenPage() {
         ))}
         <div className="ml-auto flex items-center gap-3 text-[11px] text-b9-muted">
           <span className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-blue-400" /> {grouped.NEW.length} new
+            <span className="h-2 w-2 rounded-full bg-b9-info" /> {grouped.NEW.length} new
           </span>
           <span className="flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-b9-warning" /> {grouped.PREPARING.length} preparing

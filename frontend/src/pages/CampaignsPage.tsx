@@ -206,15 +206,15 @@ export function CampaignsPage() {
       {overview?.deliveryModes && (
         <div className={`mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-3 py-2 text-[11px] ${
           [overview.deliveryModes.email, overview.deliveryModes.sms, overview.deliveryModes.whatsapp].some((m) => m === 'LIVE')
-            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
-            : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+            ? 'border-b9-success/30 bg-b9-success/10 text-b9-success'
+            : 'border-b9-warning/30 bg-b9-warning/10 text-b9-warning'
         }`}>
           <span className="font-semibold">Delivery:</span>
           <span>Email · {overview.deliveryModes.email === 'LIVE' ? 'live (SMTP)' : 'simulated'}</span>
           <span>· SMS · {overview.deliveryModes.sms === 'LIVE' ? 'live gateway' : 'simulated'}</span>
           <span>· WhatsApp · {overview.deliveryModes.whatsapp === 'LIVE' ? 'live gateway' : 'simulated'}</span>
           {![overview.deliveryModes.email, overview.deliveryModes.sms, overview.deliveryModes.whatsapp].includes('LIVE') && (
-            <span className="text-amber-300/80">— configure a provider in Settings → CRM &amp; Messaging to actually send messages.</span>
+            <span className="text-b9-warning/85">— configure a provider in Settings → CRM &amp; Messaging to actually send messages.</span>
           )}
         </div>
       )}
@@ -630,7 +630,7 @@ function CampaignDetailModal({ id, onClose, canSend }: { id: number; onClose: ()
                     <div className="flex items-center gap-2">
                       {r.provider && (
                         <span className={`rounded border px-1.5 py-0.5 text-[10px] ${
-                          r.provider === 'SIMULATED' ? 'border-amber-500/30 text-amber-300' : 'border-emerald-500/30 text-emerald-300'
+                          r.provider === 'SIMULATED' ? 'border-b9-warning/30 text-b9-warning' : 'border-b9-success/30 text-b9-success'
                         }`}>{r.provider === 'SIMULATED' ? 'simulated' : r.provider}</span>
                       )}
                       {r.rendered && <span className="max-w-[260px] truncate text-b9-muted">{r.rendered}</span>}

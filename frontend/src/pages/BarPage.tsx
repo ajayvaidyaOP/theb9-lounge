@@ -93,7 +93,7 @@ export function BarPage() {
       />
 
       <div className="mb-4 flex items-center gap-4 text-[11px] text-b9-muted">
-        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-blue-400" /> {counts.NEW} new</span>
+        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-b9-info" /> {counts.NEW} new</span>
         <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-b9-warning" /> {counts.PREPARING} preparing</span>
         <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-b9-success" /> {counts.READY} ready</span>
       </div>

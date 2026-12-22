@@ -960,10 +960,10 @@ function MenuCard({ item, onAdd }: { item: PublicMenu['items'][number]; onAdd: (
             className={clsx(
               'inline-block h-2.5 w-2.5 rounded-sm border',
               item.foodType === 'NON_VEG'
-                ? 'border-red-400 bg-red-500'
+                ? 'border-b9-error bg-b9-error'
                 : item.foodType === 'EGG'
-                  ? 'border-amber-400 bg-amber-400'
-                  : 'border-emerald-400 bg-emerald-500',
+                  ? 'border-b9-warning bg-b9-warning'
+                  : 'border-b9-success bg-b9-success',
             )}
             title={smartLabel(item.foodType)}
           />
@@ -1185,7 +1185,7 @@ function GuestOrderCard({
             order.status === 'CANCELLED'
               ? 'border-b9-error/40 bg-b9-error/10 text-b9-error'
               : order.status === 'BILLING_REQUESTED'
-                ? 'border-fuchsia-400/40 bg-fuchsia-400/10 text-fuchsia-300'
+                ? 'border-b9-rose/40 bg-b9-rose/10 text-b9-rose'
                 : 'border-b9-success/40 bg-b9-success/10 text-b9-success',
           )}
         >
