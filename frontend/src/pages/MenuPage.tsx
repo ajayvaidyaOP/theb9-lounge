@@ -7,7 +7,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
 import type { MenuAddon, MenuCategory, MenuItem } from '@/types';
 import { PageHeader } from '@/components/AppLayout';
-import { Badge, Button, Card, EmptyState, Input, Modal, PageLoader, Select, Toggle, Textarea } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, Input, LoadErrorCard, Modal, PageLoader, Select, Toggle, Textarea } from '@/components/ui';
 import { money, smartLabel } from '@/lib/format';
 
 export function MenuPage() {
@@ -21,13 +21,15 @@ export function MenuPage() {
   const [editingCategory, setEditingCategory] = useState<MenuCategory | 'new' | null>(null);
   const [showAddons, setShowAddons] = useState(false);
 
-  const { data: categories = [], isLoading: catLoading } = useQuery<MenuCategory[]>({
+  const { data: categories = [], isLoading: catLoading, refetch: refetchCats, isFetching: fetchingCats, isError: catsError } = useQuery<MenuCategory[]>({
     queryKey: ['menu-categories'],
     queryFn: () => apiGet('/menu/categories', {}),
+    refetchInterval: (q) => (q.state.status === 'error' ? 4000 : false),
   });
-  const { data: itemsResp, isLoading } = useQuery<{ items: MenuItem[]; total: number }>({
+  const { data: itemsResp, isLoading, refetch: refetchItems, isFetching: fetchingItems, isError: itemsError } = useQuery<{ items: MenuItem[]; total: number }>({
     queryKey: ['menu-items'],
     queryFn: () => apiGet('/menu/items', {}),
+    refetchInterval: (q) => (q.state.status === 'error' ? 4000 : false),
   });
   const { data: addons = [] } = useQuery<MenuAddon[]>({
     queryKey: ['menu-addons'],
@@ -63,6 +65,22 @@ export function MenuPage() {
   });
 
   if (isLoading || catLoading) return <PageLoader />;
+
+  // Nothing loaded at all (API down at first paint): show a recoverable error instead
+  // of an empty menu. Polling above heals the screen automatically once the API is back.
+  if (!itemsResp && !categories.length && (itemsError || catsError)) {
+    return (
+      <>
+        <PageHeader eyebrow="Kitchen & bar" title="Menu Management" subtitle="Categories, dishes, variants, add-ons and live availability" />
+        <LoadErrorCard
+          title="Menu is taking a moment to load"
+          message={getErrorMessage(itemsError || catsError)}
+          retrying={fetchingItems || fetchingCats}
+          onRetry={() => { refetchItems(); refetchCats(); }}
+        />
+      </>
+    );
+  }
 
   return (
     <>

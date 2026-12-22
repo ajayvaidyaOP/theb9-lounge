@@ -10,7 +10,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
 import type { Customer, CustomerNote, DuplicatePair, PageResponse, TimelineEvent } from '@/types';
 import { PageHeader } from '@/components/AppLayout';
-import { Badge, Button, Card, EmptyState, Input, Modal, PageLoader, Select, StatCard, Textarea } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, Input, Modal, PageLoader, Select, StatCard, Textarea, LoadErrorCard } from '@/components/ui';
 import { fmtDate, fmtDateTime, money, num, smartLabel } from '@/lib/format';
 
 const SEGMENTS = ['NEW', 'REGULAR', 'FREQUENT', 'VIP', 'DORMANT'];
@@ -39,8 +39,9 @@ export function CustomersPage() {
   const canManage = hasPermission('CUSTOMER_MANAGE');
   const canDataManage = hasPermission('CRM_DATA_MANAGE');
 
-  const { data: page, isLoading } = useQuery<PageResponse<Customer>>({
+  const { data: page, isLoading, isError: custError, refetch: refetchCustomers, isFetching: fetchingCustomers } = useQuery<PageResponse<Customer>>({
     queryKey: ['customers', q, segment],
+    refetchInterval: (q) => (q.state.status === 'error' ? 4000 : false),
     queryFn: () =>
       apiGet('/customers', {
         page: 0,
@@ -207,6 +208,13 @@ export function CustomersPage() {
 
       {isLoading ? (
         <PageLoader />
+      ) : !page && custError ? (
+        <LoadErrorCard
+          title="Customers are taking a moment to load"
+          message={getErrorMessage(custError)}
+          retrying={fetchingCustomers}
+          onRetry={() => refetchCustomers()}
+        />
       ) : (
         <Card>
           {customers.length === 0 ? (

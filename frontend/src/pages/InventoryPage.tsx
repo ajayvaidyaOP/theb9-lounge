@@ -10,7 +10,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
 import type { InventoryItem, PageResponse, PurchaseOrder, StockMovement, Supplier } from '@/types';
 import { PageHeader } from '@/components/AppLayout';
-import { Badge, Button, Card, EmptyState, Input, Modal, PageLoader, Select, StatCard, Tabs, Textarea } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, Input, Modal, PageLoader, Select, StatCard, Tabs, Textarea, LoadErrorCard } from '@/components/ui';
 import { fmtDate, fmtDateTime, money, num, smartLabel } from '@/lib/format';
 
 type Tab = 'items' | 'movements' | 'suppliers' | 'purchase-orders';
@@ -38,7 +38,7 @@ export function InventoryPage() {
   // showing the tabs to other roles made them open on a 403 error.
   const canViewSuppliers = hasPermission('SUPPLIER_VIEW') || canPurchase;
 
-  const { data: itemsResp, isLoading } = useQuery<{
+  const { data: itemsResp, isLoading, isError: itemsError, refetch: refetchItems, isFetching: fetchingItems } = useQuery<{
     content: InventoryItem[];
     totalElements: number;
     totalStockValue: number;
@@ -55,6 +55,7 @@ export function InventoryPage() {
         ...(lowOnly ? { lowStockOnly: true } : {}),
       }),
     enabled: tab === 'items',
+    refetchInterval: (q) => (q.state.status === 'error' ? 4000 : false),
   });
 
   const { data: movementsPage } = useQuery<PageResponse<StockMovement>>({
@@ -168,6 +169,13 @@ export function InventoryPage() {
 
             {isLoading ? (
               <PageLoader />
+            ) : !itemsResp && itemsError ? (
+              <LoadErrorCard
+                title="Inventory is taking a moment to load"
+                message={getErrorMessage(itemsError)}
+                retrying={fetchingItems}
+                onRetry={() => refetchItems()}
+              />
             ) : (
               <Card>
                 {items.length === 0 ? (

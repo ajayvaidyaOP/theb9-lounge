@@ -9,7 +9,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
 import type { FloorPlan, FloorTable } from '@/types';
 import { PageHeader } from '@/components/AppLayout';
-import { Badge, Button, Card, Modal, PageLoader, Select, StatCard, Input } from '@/components/ui';
+import { Badge, Button, Card, Modal, PageLoader, Select, StatCard, Input, LoadErrorCard } from '@/components/ui';
 import { money, fmtDateTime } from '@/lib/format';
 import { useEffect } from 'react';
 
@@ -41,10 +41,12 @@ export function TablesPage() {
   const canManageFloor = hasPermission('TABLE_MANAGE') || hasPermission('FLOOR_MANAGE');
   const canManageQr = hasPermission('QR_MANAGE');
 
-  const { data: plan, isLoading } = useQuery<FloorPlan>({
+  const { data: plan, isLoading, isError: planError, refetch: refetchPlan, isFetching: fetchingPlan } = useQuery<FloorPlan>({
     queryKey: ['floor-plan'],
     queryFn: () => apiGet('/floor-plan'),
-    refetchInterval: 20000,
+    // Poll quickly while the load is failing so the floor heals on its own, then
+    // fall back to the regular 20s live refresh once data is on screen.
+    refetchInterval: (q) => (q.state.status === 'error' ? 4000 : 20000),
   });
 
   // Realtime table updates
@@ -107,6 +109,25 @@ export function TablesPage() {
   });
 
   if (isLoading) return <PageLoader />;
+
+  // Never show "0 tables" because a request failed — that reads as an empty floor.
+  if (!plan && planError) {
+    return (
+      <>
+        <PageHeader
+          eyebrow="Service floor"
+          title="Floor & Tables"
+          subtitle="Live table status, reservations and QR ordering readiness across all floors"
+        />
+        <LoadErrorCard
+          title="Floor plan is taking a moment to load"
+          message={getErrorMessage(planError)}
+          retrying={fetchingPlan}
+          onRetry={() => refetchPlan()}
+        />
+      </>
+    );
+  }
 
   const stats = plan?.stats ?? { total: 0, occupied: 0, available: 0, capacity: 0 };
   const occupancy = stats.total > 0 ? Math.round((stats.occupied / stats.total) * 100) : 0;
